@@ -168,6 +168,49 @@ async function fetchStore(): Promise<DemoStore> {
     updatedAt: String(row.updated_at),
   }));
 
+  const { data: donationRows } = await supabase.rpc('get_demo_donations');
+  store.donations = (donationRows || []).map((row) => {
+    const hospital = store.hospitals.find((h) => h.id === row.hospital_id);
+    return {
+      id: String(row.id),
+      donorId: row.donor_id ? String(row.donor_id) : undefined,
+      donorName: String(row.donor_name),
+      donorPhone: row.donor_phone ? String(row.donor_phone) : undefined,
+      bloodGroup: String(row.blood_group) as BloodGroup,
+      units: Number(row.units),
+      hospitalId: String(row.hospital_id),
+      hospitalName: hospital?.name || '',
+      city: hospital?.city || '',
+      latitude: Number(hospital?.latitude || 0),
+      longitude: Number(hospital?.longitude || 0),
+      donatedAt: String(row.donated_at),
+      linkedRequestId: row.linked_request_id ? String(row.linked_request_id) : undefined,
+      registeredByRole: 'patient',
+      onBehalfOfPatientName: row.on_behalf_of_patient_name ? String(row.on_behalf_of_patient_name) : undefined,
+      note: row.note ? String(row.note) : undefined,
+    };
+  });
+
+  const { data: donorRows, error: donorError } = await supabase.rpc('get_demo_donors');
+  if (donorError) throw donorError;
+  store.donors = (donorRows || []).map((row) => ({
+    userId: String(row.user_id),
+    name: String(row.name),
+    phone: String(row.phone),
+    bloodGroup: String(row.blood_group) as BloodGroup,
+    age: row.age ? Number(row.age) : undefined,
+    available: Boolean(row.available),
+    location: String(row.location),
+    city: String(row.location),
+    latitude: Number(row.approx_latitude || row.latitude || 0),
+    longitude: Number(row.approx_longitude || row.longitude || 0),
+    distanceKm: 0,
+    lastDonationDate: row.last_donation_date ? String(row.last_donation_date) : '',
+    totalDonations: Number(row.total_donations || 0),
+    verified: Boolean(row.verified),
+    badges: [],
+  }));
+
   if (!appSession) return store;
 
   if (appSession.mode === 'individual') {
@@ -175,16 +218,17 @@ async function fetchStore(): Promise<DemoStore> {
       p_phone: appSession.phone || '',
     });
     if (userError) throw userError;
-    if (row) {
+    const patientRow = Array.isArray(row) ? row[0] : row;
+    if (patientRow) {
     const user: User = {
-      id: String(row.id),
-      name: String(row.name || ''),
-      phone: String(row.phone || ''),
-      bloodGroup: (row.blood_group || 'O+') as BloodGroup,
-      age: row.age ? Number(row.age) : undefined,
-      city: String(row.city || ''),
-      latitude: Number(row.latitude || 0),
-      longitude: Number(row.longitude || 0),
+      id: String(patientRow.id),
+      name: String(patientRow.name || ''),
+      phone: String(patientRow.phone || ''),
+      bloodGroup: (patientRow.blood_group || 'O+') as BloodGroup,
+      age: patientRow.age ? Number(patientRow.age) : undefined,
+      city: String(patientRow.city || ''),
+      latitude: Number(patientRow.latitude || 0),
+      longitude: Number(patientRow.longitude || 0),
       availableToDonate: false,
       verified: Boolean(row.verified),
       createdAt: String(row.created_at),
@@ -209,6 +253,12 @@ async function fetchStore(): Promise<DemoStore> {
       );
       if (requestError) throw requestError;
       store.requests = (requests || []).map((row) => mapRequest(row));
+
+      const { data: notifications } = await supabase.rpc('get_demo_notifications', {
+        p_user_id: appSession.userId,
+        p_hospital_id: null,
+      });
+      store.notifications = (notifications || []).map((row) => mapNotification(row));
     }
   } else if (appSession.mode === 'hospital' && appSession.hospitalId) {
     const { data: requests, error: requestError } = await supabase.rpc(
@@ -217,6 +267,12 @@ async function fetchStore(): Promise<DemoStore> {
     );
     if (requestError) throw requestError;
     store.requests = (requests || []).map((row) => mapRequest(row));
+
+    const { data: notifications } = await supabase.rpc('get_demo_notifications', {
+      p_user_id: appSession.userId,
+      p_hospital_id: appSession.hospitalId,
+    });
+    store.notifications = (notifications || []).map((row) => mapNotification(row));
   }
 
   return store;
@@ -282,21 +338,22 @@ export const demoApi = {
       p_phone: `+91${phone10}`,
     });
     if (error) throw error;
-    if (!data) return { exists: false };
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) return { exists: false };
     return {
       exists: true,
       user: {
-        id: String(data.id),
-        name: String(data.name || ''),
-        phone: String(data.phone || `+91${phone10}`),
-        bloodGroup: String(data.blood_group || 'O+') as BloodGroup,
-        age: data.age ? Number(data.age) : undefined,
-        city: String(data.city || ''),
-        latitude: Number(data.latitude || 0),
-        longitude: Number(data.longitude || 0),
+        id: String(row.id),
+        name: String(row.name || ''),
+        phone: String(row.phone || `+91${phone10}`),
+        bloodGroup: String(row.blood_group || 'O+') as BloodGroup,
+        age: row.age ? Number(row.age) : undefined,
+        city: String(row.city || ''),
+        latitude: Number(row.latitude || 0),
+        longitude: Number(row.longitude || 0),
         availableToDonate: false,
-        verified: Boolean(data.verified),
-        createdAt: String(data.created_at),
+        verified: Boolean(row.verified),
+        createdAt: String(row.created_at),
       },
     };
   },
@@ -323,16 +380,33 @@ export const demoApi = {
       p_longitude: params.longitude ?? null,
     });
     if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) throw new Error('Patient registration could not be completed.');
+
+    if (params.availableToDonate) {
+      await supabase.rpc('register_demo_donor', {
+        p_user_id: row.id,
+        p_name: row.name,
+        p_phone: row.phone,
+        p_blood_group: row.blood_group,
+        p_age: row.age,
+        p_available: true,
+        p_location: row.city,
+        p_latitude: row.latitude,
+        p_longitude: row.longitude,
+        p_last_donation_date: null,
+      });
+    }
 
     const user: User = {
-      id: String(data.id),
-      name: String(data.name || ''),
-      phone: String(data.phone || phone),
-      bloodGroup: String(data.blood_group || params.bloodGroup || 'O+') as BloodGroup,
-      age: data.age ? Number(data.age) : params.age,
-      city: String(data.city || params.city || ''),
-      latitude: Number(data.latitude || params.latitude || 0),
-      longitude: Number(data.longitude || params.longitude || 0),
+      id: String(row.id),
+      name: String(row.name || ''),
+      phone: String(row.phone || phone),
+      bloodGroup: String(row.blood_group || params.bloodGroup || 'O+') as BloodGroup,
+      age: row.age ? Number(row.age) : params.age,
+      city: String(row.city || params.city || ''),
+      latitude: Number(row.latitude || params.latitude || 0),
+      longitude: Number(row.longitude || params.longitude || 0),
       availableToDonate: false,
       verified: true,
       createdAt: String(data.created_at || new Date().toISOString()),
@@ -395,12 +469,13 @@ export const demoApi = {
     const supabase = requireSupabase();
     const component = params.component || 'Red Blood Cells';
     const safeUnits = Math.max(0, params.units);
-    const { error } = await supabase
-      .from('inventory')
-      .update({ units: safeUnits, updated_at: new Date().toISOString() })
-      .eq('hospital_id', params.hospitalId)
-      .eq('blood_group', params.bloodGroup)
-      .eq('component', component);
+    const { error } = await supabase.rpc('update_hospital_stock_demo', {
+      p_hospital_id: params.hospitalId,
+      p_blood_group: params.bloodGroup,
+      p_units: safeUnits,
+      p_component: component,
+      p_password: 'hospital123',
+    });
     if (error) throw error;
 
     const store = await fetchStore();
@@ -493,8 +568,10 @@ export const demoApi = {
     }
 
     if (params.status === 'cancelled') {
-      const patientCancel = await supabase.rpc('cancel_blood_request', {
+      const appSession = readSessionSync();
+      const patientCancel = await supabase.rpc('cancel_demo_request', {
         p_request_id: params.requestId,
+        p_patient_id: appSession?.mode === 'individual' ? appSession.userId : '00000000-0000-0000-0000-000000000000',
       });
       if (!patientCancel.error) {
         const store = await fetchStore();
@@ -532,16 +609,37 @@ export const demoApi = {
     return { store, notification };
   },
 
-  async acceptRequestAsDonor(_params: {
+  async acceptRequestAsDonor(params: {
     requestId: string;
     donorId: string;
     hospitalId?: string;
     scheduledTime?: string;
   }): Promise<{ store: DemoStore; notification: NotificationItem }> {
-    throw new Error('Donor acceptance requires a configured donor account.');
+    const supabase = requireSupabase();
+    if (!params.hospitalId) throw new Error('A hospital is required.');
+    const { error } = await supabase.rpc('accept_demo_request', {
+      p_request_id: params.requestId,
+      p_donor_id: params.donorId,
+      p_hospital_id: params.hospitalId,
+    });
+    if (error) throw error;
+    const store = await fetchStore();
+    return {
+      store,
+      notification: {
+        id: `accepted-${params.requestId}`,
+        targetRole: 'patient',
+        category: 'request_matched',
+        title: 'Request Approved',
+        message: 'A donor accepted the emergency blood request.',
+        timestamp: new Date().toISOString(),
+        read: false,
+        requestId: params.requestId,
+      },
+    };
   },
 
-  async registerExternalDonation(_params: {
+  async registerExternalDonation(params: {
     donorName: string;
     donorPhone: string;
     bloodGroup: BloodGroup;
@@ -551,45 +649,110 @@ export const demoApi = {
     onBehalfOfPatientName: string;
     note?: string;
   }): Promise<{ store: DemoStore; notification: NotificationItem }> {
-    throw new Error('External donations are not configured.');
+    const supabase = requireSupabase();
+    const { error } = await supabase.rpc('register_demo_donation', {
+      p_donor_name: params.donorName,
+      p_donor_phone: params.donorPhone,
+      p_blood_group: params.bloodGroup,
+      p_units: params.units,
+      p_hospital_id: params.hospitalId,
+      p_linked_request_id: params.linkedRequestId || null,
+      p_on_behalf_of_patient_name: params.onBehalfOfPatientName,
+      p_note: params.note || null,
+    });
+    if (error) throw error;
+    const store = await fetchStore();
+    return {
+      store,
+      notification: {
+        id: `donation-${Date.now()}`,
+        targetRole: 'all',
+        category: 'donation_completed',
+        title: 'Donor Registered',
+        message: `${params.donorName} was registered for a blood donation.`,
+        timestamp: new Date().toISOString(),
+        read: false,
+      },
+    };
   },
 
-  async startLiveDonation(_params: {
+  async startLiveDonation(params: {
     donorId: string;
     city: string;
     hospitalId?: string;
   }): Promise<{ store: DemoStore; notification: NotificationItem }> {
-    throw new Error('Live donation events are not configured.');
+    const supabase = requireSupabase();
+    const store = await fetchStore();
+    const donor = store.donors.find((d) => d.userId === params.donorId);
+    const hospital = store.hospitals.find((h) => h.id === params.hospitalId) || store.hospitals[0];
+    if (!donor) throw new Error('Complete donor registration before starting a donation.');
+    if (!hospital) throw new Error('Select a hospital first.');
+    const { error } = await supabase.rpc('register_demo_donation', {
+      p_donor_name: donor.name,
+      p_donor_phone: donor.phone,
+      p_blood_group: donor.bloodGroup,
+      p_units: 1,
+      p_hospital_id: hospital.id,
+      p_linked_request_id: null,
+      p_on_behalf_of_patient_name: null,
+      p_note: `Live donation in ${params.city}`,
+    });
+    if (error) throw error;
+    const next = await fetchStore();
+    return {
+      store: next,
+      notification: {
+        id: `live-donation-${Date.now()}`,
+        targetRole: 'all',
+        category: 'live_donation',
+        title: 'Donation Registered',
+        message: `${donor.name} registered a donation at ${hospital.name}.`,
+        timestamp: new Date().toISOString(),
+        read: false,
+        hospitalId: hospital.id,
+      },
+    };
   },
 
-  async toggleDonorAvailability(_userId: string, _available: boolean): Promise<DemoStore> {
-    throw new Error('Donor availability requires a configured donor account.');
+  async toggleDonorAvailability(userId: string, available: boolean): Promise<DemoStore> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.rpc('set_demo_donor_availability', {
+      p_user_id: userId,
+      p_available: available,
+    });
+    if (error) throw error;
+    return fetchStore();
   },
 
   async updateUserLocation(
-    _userId: string,
-    _city: string,
-    _latitude: number,
-    _longitude: number
+    userId: string,
+    city: string,
+    latitude: number,
+    longitude: number
   ): Promise<DemoStore> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.rpc('update_demo_location', {
+      p_user_id: userId,
+      p_city: city,
+      p_latitude: latitude,
+      p_longitude: longitude,
+    });
+    if (error) throw error;
     return fetchStore();
   },
 
   async markAllNotificationsRead(): Promise<DemoStore> {
     const supabase = requireSupabase();
-    const authUser = (await supabase.auth.getSession()).data.session?.user;
-    if (authUser) {
-      await supabase
-        .from('notifications')
-        .update({ read: true })
-        .or(`target_user_id.eq.${authUser.id},target_user_id.is.null`);
+    const session = readSessionSync();
+    if (session?.userId) {
+      await supabase.rpc('mark_demo_notifications_read', { p_user_id: session.userId });
     }
     return fetchStore();
   },
 
   async markNotificationRead(id: string): Promise<DemoStore> {
     const supabase = requireSupabase();
-    await supabase.from('notifications').update({ read: true }).eq('id', id);
+    await supabase.rpc('mark_demo_notification_read', { p_notification_id: id });
     return fetchStore();
   },
 
