@@ -140,9 +140,8 @@ function mapNotification(row: Record<string, unknown>): NotificationItem {
 
 async function fetchStore(): Promise<DemoStore> {
   const supabase = requireSupabase();
-  const auth = await supabase.auth.getSession();
-  const authUser = auth.data.session?.user;
   const store = emptyStore();
+  const appSession = readSessionSync();
 
   const [hospitalsRes, inventoryRes] = await Promise.all([
     supabase
@@ -169,29 +168,14 @@ async function fetchStore(): Promise<DemoStore> {
     updatedAt: String(row.updated_at),
   }));
 
-  if (!authUser) return store;
+  if (!appSession) return store;
 
-  const [userRes, requestRes, notificationRes] = await Promise.all([
-    supabase.from('users').select('*').eq('id', authUser.id).maybeSingle(),
-    supabase
-      .from('blood_requests')
-      .select('*')
-      .or(`patient_id.eq.${authUser.id}`)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('notifications')
-      .select('*')
-      .or(`target_user_id.eq.${authUser.id},target_user_id.is.null`)
-      .order('created_at', { ascending: false })
-      .limit(100),
-  ]);
-
-  if (userRes.error) throw userRes.error;
-  if (requestRes.error) throw requestRes.error;
-  if (notificationRes.error) throw notificationRes.error;
-
-  if (userRes.data) {
-    const row = userRes.data;
+  if (appSession.mode === 'individual') {
+    const { data: row, error: userError } = await supabase.rpc('find_demo_patient', {
+      p_phone: appSession.phone || '',
+    });
+    if (userError) throw userError;
+    if (row) {
     const user: User = {
       id: String(row.id),
       name: String(row.name || ''),
@@ -216,25 +200,23 @@ async function fetchStore(): Promise<DemoStore> {
       longitude: user.longitude,
       age: user.age,
     }];
-  }
+    }
 
-  store.requests = (requestRes.data || []).map((row) => mapRequest(row));
-  store.notifications = (notificationRes.data || []).map((row) => mapNotification(row));
-
-  const appSession = readSessionSync();
-  const hospitalMatch =
-    (appSession?.mode === 'hospital' && appSession.hospitalId
-      ? store.hospitals.find((h) => h.id === appSession.hospitalId)
-      : null) ||
-    store.hospitals.find((h) => h.userId === authUser.id);
-  if (hospitalMatch) {
-    const { data: hospitalRequests, error: hospitalRequestError } = await supabase
-      .from('blood_requests')
-      .select('*')
-      .eq('hospital_id', hospitalMatch.id)
-      .order('created_at', { ascending: false });
-    if (hospitalRequestError) throw hospitalRequestError;
-    store.requests = (hospitalRequests || []).map((row) => mapRequest(row));
+    if (appSession.userId) {
+      const { data: requests, error: requestError } = await supabase.rpc(
+        'get_demo_patient_requests',
+        { p_patient_id: appSession.userId }
+      );
+      if (requestError) throw requestError;
+      store.requests = (requests || []).map((row) => mapRequest(row));
+    }
+  } else if (appSession.mode === 'hospital' && appSession.hospitalId) {
+    const { data: requests, error: requestError } = await supabase.rpc(
+      'get_demo_hospital_requests',
+      { p_hospital_id: appSession.hospitalId }
+    );
+    if (requestError) throw requestError;
+    store.requests = (requests || []).map((row) => mapRequest(row));
   }
 
   return store;
@@ -292,23 +274,13 @@ export const demoApi = {
     if (token !== '123456') {
       throw new Error('Incorrect demo OTP. Use 123456.');
     }
-    const supabase = requireSupabase();
-    const session = await supabase.auth.getSession();
-    if (!session.data.session) {
-      const { error } = await supabase.auth.signInAnonymously();
-      if (error) throw new Error('Demo access could not start. Check Supabase anonymous sign-in configuration.');
-    }
   },
 
   async checkPhoneRegistered(phone10: string): Promise<{ exists: boolean; user?: User }> {
     const supabase = requireSupabase();
-    const authUser = (await supabase.auth.getSession()).data.session?.user;
-    if (!authUser) return { exists: false };
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', authUser.id)
-      .maybeSingle();
+    const { data, error } = await supabase.rpc('find_demo_patient', {
+      p_phone: `+91${phone10}`,
+    });
     if (error) throw error;
     if (!data) return { exists: false };
     return {
@@ -340,28 +312,16 @@ export const demoApi = {
     availableToDonate?: boolean;
   }): Promise<{ store: DemoStore; user: User; session: AuthSession }> {
     const supabase = requireSupabase();
-    const authUser = (await supabase.auth.getSession()).data.session?.user;
-    if (!authUser) throw new Error('Phone verification is required.');
-
     const phone = `+91${params.phone10}`;
-    const payload = {
-      id: authUser.id,
-      name: params.name?.trim() || '',
-      phone,
-      blood_group: params.bloodGroup,
-      age: params.age,
-      city: params.city?.trim() || null,
-      latitude: params.latitude ?? null,
-      longitude: params.longitude ?? null,
-      role: 'patient',
-      verified: true,
-      updated_at: new Date().toISOString(),
-    };
-    const { data, error } = await supabase
-      .from('users')
-      .upsert(payload, { onConflict: 'id' })
-      .select('*')
-      .single();
+    const { data, error } = await supabase.rpc('complete_demo_patient', {
+      p_phone: phone,
+      p_name: params.name?.trim() || '',
+      p_blood_group: params.bloodGroup || null,
+      p_age: params.age || null,
+      p_city: params.city?.trim() || null,
+      p_latitude: params.latitude ?? null,
+      p_longitude: params.longitude ?? null,
+    });
     if (error) throw error;
 
     const user: User = {
@@ -405,18 +365,11 @@ export const demoApi = {
     if (hospitalError) throw hospitalError;
     if (!hospital) throw new Error('Please select a verified hospital.');
 
-    const sessionResult = await supabase.auth.getSession();
-    if (!sessionResult.data.session) {
-      const { error } = await supabase.auth.signInAnonymously();
-      if (error) throw new Error('Demo access could not start. Check Supabase anonymous sign-in configuration.');
-    }
-    const authUser = (await supabase.auth.getSession()).data.session?.user;
-
     writeLastHospitalId(hospital.id);
     const session: AuthSession = {
       mode: 'hospital',
       activeRole: 'hospital',
-      userId: authUser?.id || String(hospital.user_id || hospital.id),
+      userId: String(hospital.user_id || hospital.id),
       hospitalId: hospital.id,
       email: String(hospital.email || ''),
       signedInAt: new Date().toISOString(),
@@ -477,7 +430,8 @@ export const demoApi = {
     notes?: string;
   }): Promise<{ store: DemoStore; request: BloodRequest; notification: NotificationItem }> {
     const supabase = requireSupabase();
-    const { data, error } = await supabase.rpc('create_patient_blood_request', {
+    const { data, error } = await supabase.rpc('create_patient_blood_request_demo', {
+      p_patient_id: params.patientId,
       p_blood_group: params.bloodGroup,
       p_units: params.units,
       p_hospital_id: params.hospitalId,

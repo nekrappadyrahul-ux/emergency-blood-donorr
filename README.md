@@ -8,8 +8,7 @@ BloodConnect is a responsive patient, donor, and hospital emergency blood reques
 2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 3. Run `supabase/schema.sql` in the Supabase SQL Editor.
 4. Run `supabase/required_changes.sql` to add patient fields and the five-stage request lifecycle.
-5. Enable Supabase Anonymous Sign-In for the demo session flow.
-6. Create the verified hospital records shown in the hospital picker.
+5. Create the verified hospital records shown in the hospital picker.
 
 ## Demo Login
 
