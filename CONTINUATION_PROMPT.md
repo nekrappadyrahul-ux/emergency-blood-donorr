@@ -18,13 +18,16 @@ Exact state:
 - HEAD: c9df010134f5c51d479c3266720e6e37c22c6bb9
 - Remote: https://github.com/nekrappadyrahul-ux/emergency-blood-donorr.git
 - The original BloodConnect MVP has been inspected and preserved.
-- No full target-demo source implementation has started.
+- Partial Phase 1 implementation has started.
+- Leaflet and @types/leaflet are installed.
+- Orphaned Supabase, Email OTP, and compatibility test files have been deleted.
+- src/types.ts, src/data/compatibility.ts, and src/data/locations.ts were partially expanded.
 - npm run build passes.
-- npm run lint fails only because of orphaned merge artifacts:
-  src/lib/supabase.ts
-  src/components/Auth/EmailOtpAuth.tsx
-  src/components/Map/BloodMap.tsx
-  src/data/compatibility.test.ts
+- npm run lint now fails on migrations introduced by partial type expansion:
+  legacy status/urgency values
+  missing NotificationItem category fields
+  missing PublicDonorPin export
+  seed objects missing new required Hospital/Donor fields
 
 Do not re-inspect or rewrite the whole project. Preserve and upgrade:
 src/App.tsx

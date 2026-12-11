@@ -4,9 +4,9 @@ Status Legend: `[x]` Done | `[~]` Partially Present in MVP (Needs Upgrade/Wiring
 
 ## Phase 1: Inspect & Data Layer (`demoStore`, `services/api.ts`, Seed Data)
 - [x] Inspect existing BloodConnect codebase, git state (`c9df010`), and build/lint baseline
-- [ ] Resolve/remove or replace orphaned `tsc --noEmit` conflicts (`EmailOtpAuth.tsx`, `supabase.ts`, `compatibility.test.ts`, and update `BloodMap.tsx` + `types.ts`)
-- [ ] Install `leaflet` and `@types/leaflet` (`npm install leaflet @types/leaflet`)
-- [ ] Expand `src/types.ts` for `demoStore` (`users`, `donors`, `patients`, `hospitals`, `bloodStock`, `requests` 5-stage statuses, `donations`, `notifications`, `liveEvents`, `authSession`)
+- [x] Remove orphaned Supabase, Email OTP, and compatibility test merge artifacts
+- [x] Install `leaflet` and `@types/leaflet` (`leaflet@1.9.4`, `@types/leaflet@1.9.23`)
+- [~] Expand `src/types.ts`; complete seed/consumer migration and add missing `PublicDonorPin`
 - [ ] Create Karnataka seed data (`Sullia`, `Puttur`, `Mangaluru`, `Bengaluru`, `Mysuru`, `Madikeri`, `Udupi`: ~6 hospitals, ~25 Indian-named donors across all 8 groups, ~6 open requests, ~10 past donations, unread notifications)
 - [ ] Create `src/services/api.ts` + `demoStore` in `localStorage` with 300–800ms async delays, cross-tab `window.addEventListener('storage', ...)` sync, and `resetDemoData()`
 - [ ] Refactor `src/context/BloodConnectContext.tsx` to consume `services/api.ts` and expose loading/error states + live sync

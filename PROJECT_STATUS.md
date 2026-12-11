@@ -4,7 +4,7 @@ Last Updated: 2026-12-11 20:35 IST
 Repository: `d:\rahul nekrappady\...RAHUL PROJECT\bloodconnect-project\bloodconnect`
 Git Branch / HEAD: `main` @ `c9df010` (`Merge remote main and BloodConnect MVP`)
 Remote: `https://github.com/nekrappadyrahul-ux/emergency-blood-donorr.git`
-Working state: documentation handoff files are being finalized and are not yet committed/pushed.
+Working state: partial Phase 1 source changes are present and must be committed with the handoff update.
 
 ## 1. Current Project Status (Verified)
 The codebase is currently at the merged **BloodConnect MVP** baseline (`c9df010`). Development of the requested **Blood Connector — Full Interactive DEMO (Patient • Donor • Hospital)** has **not started yet** — zero source files have been modified for the new demo spec, and the repo is ready to start at **Phase 1**.
@@ -12,7 +12,14 @@ The codebase is currently at the merged **BloodConnect MVP** baseline (`c9df010`
 ### Active Runtime & Build Verification
 - **`npm run build` (`vite build`)**: **PASSES** (6.46s, `dist/` built cleanly; 1688 modules transformed).
 - **Most recent build verification**: **PASSES** (7.65s, `dist/` rebuilt; 1688 modules transformed).
-- **`npm run lint` (`tsc --noEmit`)**: **FAILS** due to 4 leftover/orphaned files from the `c9df010` merge that are NOT imported by `src/App.tsx`:
+- **Earlier `npm run lint` (`tsc --noEmit`)**: FAILED due to 4 leftover/orphaned files from the `c9df010` merge.
+- **Most recent `npm run lint`**: FAILED with remaining type-integrity mismatches after partial Phase 1 updates:
+  - `src/types.ts` expanded entity types, but several existing consumers and seed objects have not been updated to the new unions/required fields.
+  - Legacy status values (`created`, `donor_hospital_found`, `confirmation_pending`) remain in existing components while `RequestStatus` now uses target-demo values.
+  - Legacy urgency values (`ASAP`, `Within 2 hours`) remain while `UrgencyLevel` now uses target-demo values.
+  - `NotificationItem` now requires `category`, but existing notification creation calls omit it.
+  - `src/components/Map/BloodMap.tsx` still imports `PublicDonorPin`, which is not exported by the current `src/types.ts`.
+  - Supabase, test, and Email OTP orphan files were removed and no longer appear in lint output.
   - `src/lib/supabase.ts`: imports `@supabase/supabase-js` (not installed in `package.json`).
   - `src/components/Auth/EmailOtpAuth.tsx`: references `sendEmailOtp` / `verifyEmailOtp` (not in `BloodConnectContext.tsx`).
   - `src/components/Map/BloodMap.tsx`: imports `leaflet` (not installed in `package.json`) and `PublicDonorPin` (not in `src/types.ts`).
@@ -35,7 +42,7 @@ The codebase is currently at the merged **BloodConnect MVP** baseline (`c9df010`
 
 ## 2. Current Configuration
 - **Framework & Tooling (`package.json`)**: React `^19.0.1`, React DOM `^19.0.1`, Vite `^6.2.3`, TypeScript `~5.8.2`, Tailwind CSS `^4.1.14` (`@tailwindcss/vite`), `lucide-react` `^0.546.0`, `motion` `^12.23.24` (Framer Motion successor already installed!).
-- **Missing Dependency for Target Spec**: `leaflet` and `@types/leaflet` must be installed (`npm install leaflet @types/leaflet`). (No paid API keys; use OpenStreetMap tiles.)
+- **Leaflet for Target Spec**: `leaflet@1.9.4` and `@types/leaflet@1.9.23` are now installed. (No paid API keys; use OpenStreetMap tiles.)
 - **TypeScript (`tsconfig.json`)**: `ES2022`, `moduleResolution: "bundler"`, `jsx: "react-jsx"`, path alias `@/*` -> `./*`.
 - **Vite (`vite.config.ts`)**: `react()` + `tailwindcss()`, `@` alias, `server` respects `DISABLE_HMR`.
 - **Scripts**: `dev` (`vite --port=3000 --host=0.0.0.0`), `build` (`vite build`), `preview`, `lint` (`tsc --noEmit`).

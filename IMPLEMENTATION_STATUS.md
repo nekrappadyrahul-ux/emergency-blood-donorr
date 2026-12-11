@@ -25,6 +25,10 @@ Last Updated: 2026-12-11 20:35 IST
 - Initial Karnataka-oriented seed data and compatibility helpers.
 - Production build verification.
 - Project handoff documentation and task checklist.
+- Partial Phase 1 cleanup and dependency work:
+  - `leaflet@1.9.4` and `@types/leaflet@1.9.23` are present in `package.json`/`package-lock.json`.
+  - Orphaned `src/lib/supabase.ts`, `src/components/Auth/EmailOtpAuth.tsx`, and `src/data/compatibility.test.ts` have been removed.
+  - `src/types.ts`, `src/data/compatibility.ts`, and `src/data/locations.ts` have received partial expanded demo types/helpers.
 
 ## Remaining Work
 
@@ -59,8 +63,8 @@ Orphaned merge artifacts remain in `src/lib/supabase.ts`, `src/components/Auth/E
 
 ## Known Errors
 
-- `npm run lint` fails on missing Supabase/Leaflet dependencies and mismatched compatibility/map types.
-- `npm run build` passes and excludes the orphaned files if they are not imported.
+- `npm run lint` fails after partial type expansion on legacy status/urgency values, missing notification categories, missing `PublicDonorPin`, and seed objects missing new required fields.
+- `npm run build` passes.
 - Supabase SQL files and nested remote extraction remain in the repository, but the active root application is not wired to them.
 - `localStorage` does not provide cross-device real-time synchronization.
 - Current demo donor and hospital coordinates are not a verified real location dataset.
