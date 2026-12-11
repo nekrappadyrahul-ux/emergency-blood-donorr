@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { AlertCircle, LogOut, X } from 'lucide-react';
 import { BloodConnectProvider, useBloodConnect } from './context/BloodConnectContext';
 import { Navbar } from './components/Navbar';
 import { NotificationToast } from './components/NotificationToast';
@@ -7,103 +9,154 @@ import { PatientView } from './components/Patient/PatientView';
 import { DonorView } from './components/Donor/DonorView';
 import { HospitalView } from './components/Hospital/HospitalView';
 import { AuthPage } from './components/Auth/AuthPage';
-import { UserRole } from './types';
-import { Battery, Signal, Wifi } from 'lucide-react';
 
-const AUTH_SESSION_KEY = 'bloodconnect_auth_session_v1';
+function getAuthRouteFromLocation(): 'user' | 'hospital' {
+  if (typeof window === 'undefined') return 'user';
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  return path.includes('hospital') || hash.includes('hospital') ? 'hospital' : 'user';
+}
 
 function AppContent() {
-  const {
-    currentRole,
-    logoutPatient,
-    logoutDonor,
-    logoutHospital,
-  } = useBloodConnect();
-  const [isMobileFrame, setIsMobileFrame] = useState<boolean>(false);
-  const [isNotificationsModalOpen, setIsNotificationsModalOpen] = useState<boolean>(false);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    try {
-      return Boolean(localStorage.getItem(AUTH_SESSION_KEY));
-    } catch {
-      return false;
+  const { session, isAuthenticated, currentRole, logout, error, clearError } = useBloodConnect();
+
+  const [authRoute, setAuthRoute] = useState<'user' | 'hospital'>(getAuthRouteFromLocation);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    const onPopState = () => setAuthRoute(getAuthRouteFromLocation());
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onPopState);
+    };
+  }, []);
+
+  const navigateAuthRoute = (next: 'user' | 'hospital') => {
+    setAuthRoute(next);
+    const targetPath = next === 'hospital' ? '/hospital-login' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
     }
-  });
-
-  const handleAuthenticated = (_role: UserRole) => {
-    setIsAuthenticated(true);
   };
 
-  const handleLogout = () => {
-    if (currentRole === 'patient') logoutPatient();
-    if (currentRole === 'donor') logoutDonor();
-    if (currentRole === 'hospital') logoutHospital();
-    localStorage.removeItem(AUTH_SESSION_KEY);
-    setIsAuthenticated(false);
-    setIsNotificationsModalOpen(false);
+  const confirmLogout = () => {
+    setLogoutConfirmOpen(false);
+    setNotificationsOpen(false);
+    const wasHospital = session?.mode === 'hospital';
+    logout();
+    navigateAuthRoute(wasHospital ? 'hospital' : 'user');
   };
 
-  if (!isAuthenticated) {
-    return <AuthPage onAuthenticated={handleAuthenticated} />;
+  // Protected routing guard: unauthenticated users only see AuthPage
+  if (!isAuthenticated || !session) {
+    return <AuthPage route={authRoute} onNavigateRoute={navigateAuthRoute} />;
   }
 
+  // Protected role guard: hospital sessions only see HospitalView; individual sessions see Patient/Donor
+  const isHospitalSession = session.mode === 'hospital';
 
   return (
-    <div className="min-h-screen bg-slate-100/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
       <Navbar
-        isMobileFrame={isMobileFrame}
-        setIsMobileFrame={setIsMobileFrame}
-        onOpenNotifications={() => setIsNotificationsModalOpen(true)}
-        onLogout={handleLogout}
+        notificationsOpen={notificationsOpen}
+        onOpenNotifications={() => setNotificationsOpen((v) => !v)}
+        onRequestLogout={() => setLogoutConfirmOpen(true)}
       />
 
       <NotificationToast />
+
       <NotificationsModal
-        isOpen={isNotificationsModalOpen}
-        onClose={() => setIsNotificationsModalOpen(false)}
+        isOpen={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
       />
 
-      <main className="flex-1 py-6 px-4 sm:px-6 flex justify-center items-start">
-        {isMobileFrame ? (
-          <div className="w-full max-w-[410px] bg-slate-900 p-3 rounded-[48px] shadow-2xl border-4 border-slate-700 relative">
-            <div className="absolute top-6 left-1/2 -translate-x-1/2 w-28 h-4 bg-slate-800 rounded-full z-20 flex items-center justify-center">
-              <div className="w-3 h-3 rounded-full bg-slate-900" />
-            </div>
-            <div className="bg-slate-50 dark:bg-slate-950 rounded-[38px] overflow-hidden min-h-[720px] flex flex-col">
-              <div className="pt-2 px-6 pb-2 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                <span>9:41</span>
-                <div className="flex items-center gap-1.5">
-                  <Signal className="w-3 h-3" />
-                  <Wifi className="w-3 h-3" />
-                  <Battery className="w-3.5 h-3.5" />
-                </div>
-              </div>
-              <div className="flex-1 p-3 overflow-y-auto">
-                {currentRole === 'patient' && <PatientView onLogout={handleLogout} />}
-                {currentRole === 'donor' && <DonorView onLogout={handleLogout} />}
-                {currentRole === 'hospital' && <HospitalView onLogout={handleLogout} />}
-              </div>
-              <div className="py-2 flex justify-center"><div className="w-32 h-1 bg-slate-400 dark:bg-slate-600 rounded-full" /></div>
-            </div>
-          </div>
-        ) : (
-          <div className="w-full max-w-xl">
-            {currentRole === 'patient' && <PatientView onLogout={handleLogout} />}
-            {currentRole === 'donor' && <DonorView onLogout={handleLogout} />}
-            {currentRole === 'hospital' && <HospitalView onLogout={handleLogout} />}
-          </div>
-        )}
-      </main>
-
-      <footer className="py-4 border-t border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 text-center text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p className="font-semibold text-slate-700 dark:text-slate-300">
-            🩸 BloodConnect — Find available blood nearby and quickly connect patients with verified hospitals and donors.
-          </p>
-          <div className="flex items-center gap-3 text-[11px] text-slate-400">
-            <span>⚡ Real-Time Matching</span><span>•</span><span>📍 5–10 km Radius</span><span>•</span><span>🔒 Donor Privacy Protected</span>
+      {error && (
+        <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4">
+          <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-rose-700 dark:text-rose-300">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              {error}
+            </span>
+            <button type="button" onClick={clearError} aria-label="Dismiss error" className="cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
-      </footer>
+      )}
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 pb-24 lg:pb-8">
+        <AnimatePresence mode="wait">
+          {isHospitalSession ? (
+            <motion.div
+              key="hospital"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              <HospitalView onRequestLogout={() => setLogoutConfirmOpen(true)} />
+            </motion.div>
+          ) : currentRole === 'donor' ? (
+            <motion.div
+              key="donor"
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -16 }}
+              transition={{ duration: 0.22 }}
+            >
+              <DonorView onRequestLogout={() => setLogoutConfirmOpen(true)} />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="patient"
+              initial={{ opacity: 0, x: -16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 16 }}
+              transition={{ duration: 0.22 }}
+            >
+              <PatientView onRequestLogout={() => setLogoutConfirmOpen(true)} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      {/* Logout Confirmation Dialog (clears session only, preserves demo data) */}
+      {logoutConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-600 flex items-center justify-center">
+                <LogOut className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black">Log out of BloodConnect?</h3>
+                <p className="text-xs text-slate-500">
+                  Your demo requests, stock, and notifications remain saved.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Stay Signed In
+              </button>
+              <button
+                type="button"
+                onClick={confirmLogout}
+                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+              >
+                Log Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

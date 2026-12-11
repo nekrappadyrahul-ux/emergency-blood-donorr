@@ -1,571 +1,551 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BloodGroup,
+  AuthSession,
   BloodComponent,
-  UserRole,
+  BloodGroup,
+  BloodRequest,
+  DemoStore,
+  DonationRecord,
+  DonorProfile,
   Hospital,
   InventoryItem,
-  DonorProfile,
-  BloodRequest,
+  LiveEvent,
   NotificationItem,
-  UrgencyLevel
+  RequestStatus,
+  UrgencyLevel,
+  User,
+  UserRole,
 } from '../types';
 import {
-  INITIAL_HOSPITALS,
-  INITIAL_INVENTORIES,
-  INITIAL_DONORS,
-  INITIAL_REQUESTS,
-  INITIAL_NOTIFICATIONS
-} from '../data/initialData';
-import { isDonorCompatible, isDonorEligible } from '../data/compatibility';
+  AUTH_SESSION_KEY,
+  DEMO_STORE_KEY,
+  demoApi,
+  readDemoStoreSync,
+  readSessionSync,
+  writeSessionSync,
+} from '../services/api';
+import { createSeedStore } from '../data/initialData';
+
+export type MainNavTab = 'home' | 'map' | 'activity' | 'profile';
 
 interface BloodConnectContextType {
+  // Store state
+  isLoading: boolean;
+  isMutating: boolean;
+  error: string | null;
+  clearError: () => void;
+
+  // Session & Roles
+  session: AuthSession | null;
+  isAuthenticated: boolean;
   currentRole: UserRole;
   setCurrentRole: (role: UserRole) => void;
-  
-  // Auth states
-  patientPhone: string | null;
-  patientName: string;
-  isPatientLoggedIn: boolean;
-  loginPatient: (phone: string, name: string) => void;
-  logoutPatient: () => void;
+  activeTab: MainNavTab;
+  setActiveTab: (tab: MainNavTab) => void;
 
+  // Current personas
+  currentUser: User | null;
   currentDonor: DonorProfile;
-  isDonorLoggedIn: boolean;
-  loginDonor: (phone: string, name: string, bloodGroup: BloodGroup) => void;
-  toggleDonorAvailability: (available: boolean) => void;
-  logoutDonor: () => void;
-
   currentHospital: Hospital;
-  isHospitalLoggedIn: boolean;
-  loginHospital: (hospitalId: string) => void;
-  logoutHospital: () => void;
 
-  // Real-time collections
+  // Collections
+  users: User[];
   hospitals: Hospital[];
   inventories: InventoryItem[];
   donors: DonorProfile[];
   requests: BloodRequest[];
+  donations: DonationRecord[];
   notifications: NotificationItem[];
-  
-  // Active transient notification toast
-  activeToast: NotificationItem | null;
-  dismissToast: () => void;
+  liveEvents: LiveEvent[];
+  simulationPaused: boolean;
 
-  // Actions
-  updateHospitalInventory: (hospitalId: string, bloodGroup: BloodGroup, units: number, component?: BloodComponent) => void;
+  // UI Helpers
+  activeToast: NotificationItem | null;
+  showToast: (notif: NotificationItem) => void;
+  dismissToast: () => void;
+  activeTrackingRequestId: string | null;
+  setActiveTrackingRequestId: (id: string | null) => void;
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+
+  // Auth actions
+  checkPhoneRegistered: (phone10: string) => Promise<{ exists: boolean; user?: User }>;
+  completeIndividualAuth: (params: {
+    phone10: string;
+    name?: string;
+    bloodGroup?: BloodGroup;
+    age?: number;
+    city?: string;
+    latitude?: number;
+    longitude?: number;
+    availableToDonate?: boolean;
+  }) => Promise<void>;
+  loginHospital: (emailOrId: string, password: string) => Promise<void>;
+  switchHospital: (hospitalId: string) => Promise<void>;
+  logout: () => void;
+
+  // Data actions (async via services/api.ts)
+  updateHospitalInventory: (
+    hospitalId: string,
+    bloodGroup: BloodGroup,
+    units: number,
+    component?: BloodComponent,
+    broadcast?: boolean
+  ) => Promise<void>;
   createEmergencyRequest: (params: {
     bloodGroup: BloodGroup;
     units: number;
     hospitalId: string;
-    hospitalName: string;
     urgency: UrgencyLevel;
     patientName: string;
     patientPhone: string;
     requiredByTime: string;
-    location: string;
-    component: BloodComponent;
+    component?: BloodComponent;
     notes?: string;
-  }) => BloodRequest;
-  
-  acceptRequestAsDonor: (requestId: string) => void;
-  declineRequestAsDonor: (requestId: string) => void;
-  confirmRequestAsHospital: (requestId: string) => void;
-  fulfillRequest: (requestId: string) => void;
-  cancelRequest: (requestId: string) => void;
-  resetAllData: () => void;
-
-  // Helpers
-  activeTrackingRequestId: string | null;
-  setActiveTrackingRequestId: (id: string | null) => void;
-}
-
-const BloodConnectContext = createContext<BloodConnectContextType | undefined>(undefined);
-
-const STORAGE_KEYS = {
-  INVENTORIES: 'bloodconnect_inventories_v1',
-  DONORS: 'bloodconnect_donors_v1',
-  REQUESTS: 'bloodconnect_requests_v1',
-  NOTIFICATIONS: 'bloodconnect_notifications_v1',
-  ACTIVE_REQUEST_ID: 'bloodconnect_active_req_id_v1',
-  ROLE: 'bloodconnect_role_v1',
-  PATIENT_AUTH: 'bloodconnect_patient_auth_v1',
-};
-
-export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentRole, setCurrentRoleState] = useState<UserRole>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ROLE);
-    return (saved as UserRole) || 'patient';
-  });
-
-  const [patientPhone, setPatientPhone] = useState<string | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PATIENT_AUTH);
-    return saved ? JSON.parse(saved).phone : null;
-  });
-  const [patientName, setPatientName] = useState<string>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PATIENT_AUTH);
-    return saved ? JSON.parse(saved).name : '';
-  });
-  const [isPatientLoggedIn, setIsPatientLoggedIn] = useState<boolean>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PATIENT_AUTH);
-    return Boolean(saved);
-  });
-
-  const [hospitals] = useState<Hospital[]>(INITIAL_HOSPITALS);
-  const [currentHospitalId, setCurrentHospitalId] = useState<string>(() => localStorage.getItem('bloodconnect_hospital_id_v1') || 'hosp-1');
-  const [activeDonorPhone, setActiveDonorPhone] = useState<string | null>(() => localStorage.getItem('bloodconnect_donor_phone_v1'));
-
-  const [inventories, setInventories] = useState<InventoryItem[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.INVENTORIES);
-    return saved ? JSON.parse(saved) : INITIAL_INVENTORIES;
-  });
-
-  const [donors, setDonors] = useState<DonorProfile[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.DONORS);
-    return saved ? JSON.parse(saved) : INITIAL_DONORS;
-  });
-
-  const [requests, setRequests] = useState<BloodRequest[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.REQUESTS);
-    return saved ? JSON.parse(saved) : INITIAL_REQUESTS;
-  });
-
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-    return saved ? JSON.parse(saved) : INITIAL_NOTIFICATIONS;
-  });
-
-  const [activeTrackingRequestId, setActiveTrackingRequestId] = useState<string | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ACTIVE_REQUEST_ID);
-    return saved || 'req-bc1024';
-  });
-
-  const [activeToast, setActiveToast] = useState<NotificationItem | null>(null);
-
-  // Sync to localStorage
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ROLE, currentRole);
-  }, [currentRole]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.INVENTORIES, JSON.stringify(inventories));
-  }, [inventories]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.DONORS, JSON.stringify(donors));
-  }, [donors]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
-  }, [requests]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
-  }, [notifications]);
-
-  useEffect(() => {
-    if (activeTrackingRequestId) {
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_REQUEST_ID, activeTrackingRequestId);
-    }
-  }, [activeTrackingRequestId]);
-
-  const setCurrentRole = (role: UserRole) => {
-    setCurrentRoleState(role);
-  };
-
-  const loginPatient = (phone: string, name: string) => {
-    setPatientPhone(phone);
-    setPatientName(name);
-    setIsPatientLoggedIn(true);
-    localStorage.setItem(STORAGE_KEYS.PATIENT_AUTH, JSON.stringify({ phone, name }));
-  };
-
-  const logoutPatient = () => {
-    setPatientPhone(null);
-    setPatientName('');
-    setIsPatientLoggedIn(false);
-    localStorage.removeItem(STORAGE_KEYS.PATIENT_AUTH);
-  };
-
-  const currentDonor = (activeDonorPhone ? donors.find((d) => d.phone === activeDonorPhone) : undefined)
-    || donors.find((d) => d.name.toLowerCase().includes('rahul'))
-    || donors[0];
-
-  const loginDonor = (phone: string, name: string, bloodGroup: BloodGroup) => {
-    setActiveDonorPhone(phone);
-    localStorage.setItem('bloodconnect_donor_phone_v1', phone);
-    setDonors((prev) => {
-      const idx = prev.findIndex((d) => d.phone === phone || d.name.toLowerCase() === name.trim().toLowerCase());
-      if (idx >= 0) {
-        return prev.map((d, i) => (i === idx ? { ...d, name: name.trim(), phone, bloodGroup, available: true } : d));
-      }
-      return [
-        ...prev,
-        {
-          userId: `user-donor-${Date.now()}`,
-          name,
-          phone,
-          bloodGroup,
-          available: true,
-          location: 'Puttur',
-          distanceKm: 2.0,
-          lastDonationDate: '2026-05-01',
-          totalDonations: 1,
-          verified: true,
-        },
-      ];
-    });
-  };
-
-  const toggleDonorAvailability = (available: boolean) => {
-    setDonors((prev) =>
-      prev.map((d) => (d.userId === currentDonor.userId ? { ...d, available } : d))
-    );
-  };
-
-  const logoutDonor = () => {
-    // Mark the active donor unavailable and clear the local demo identity.
-    toggleDonorAvailability(false);
-    setActiveDonorPhone(null);
-    localStorage.removeItem('bloodconnect_donor_phone_v1');
-  };
-
-  const currentHospital = hospitals.find((h) => h.id === currentHospitalId) || hospitals[0];
-
-  const loginHospital = (hospitalId: string) => {
-    setCurrentHospitalId(hospitalId);
-    localStorage.setItem('bloodconnect_hospital_id_v1', hospitalId);
-  };
-
-  const logoutHospital = () => {
-    // Keep City Hospital as active
-  };
-
-  const triggerNotification = (notif: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => {
-    const fullNotif: NotificationItem = {
-      ...notif,
-      id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      timestamp: new Date().toISOString(),
-      read: false,
-    };
-    setNotifications((prev) => [fullNotif, ...prev]);
-    setActiveToast(fullNotif);
-  };
-
-  const dismissToast = () => {
-    setActiveToast(null);
-  };
-
-  /**
-   * Hospital updates inventory:
-   * e.g. O+ = 5 -> 3
-   * Database updates immediately.
-   */
-  const updateHospitalInventory = (
-    hospitalId: string,
-    bloodGroup: BloodGroup,
-    newUnits: number,
-    component: BloodComponent = 'Red Blood Cells'
-  ) => {
-    const nowIso = new Date().toISOString();
-    setInventories((prev) => {
-      const existing = prev.find(
-        (item) => item.hospitalId === hospitalId && item.bloodGroup === bloodGroup && item.component === component
-      );
-      if (existing) {
-        return prev.map((item) =>
-          item.id === existing.id
-            ? { ...item, units: Math.max(0, newUnits), updatedAt: nowIso }
-            : item
-        );
-      } else {
-        const newItem: InventoryItem = {
-          id: `inv-${Date.now()}`,
-          hospitalId,
-          bloodGroup,
-          component,
-          units: Math.max(0, newUnits),
-          updatedAt: nowIso,
-        };
-        return [...prev, newItem];
-      }
-    });
-
-    // Notify patient searching/subscribed
-    triggerNotification({
-      targetRole: 'patient',
-      title: 'Inventory Updated in Real-Time',
-      message: `🟢 ${currentHospital.name} updated ${bloodGroup} (${component}): ${newUnits} units available now.`,
-      urgency: 'normal',
-    });
-  };
-
-  /**
-   * Create emergency blood request & execute matching logic
-   */
-  const createEmergencyRequest = (params: {
+    isHospitalUrgentNeed?: boolean;
+  }) => Promise<BloodRequest>;
+  acceptRequestAsDonor: (requestId: string, hospitalId?: string, scheduledTime?: string) => Promise<void>;
+  updateRequestStatus: (requestId: string, status: RequestStatus) => Promise<void>;
+  registerExternalDonation: (params: {
+    donorName: string;
+    donorPhone: string;
     bloodGroup: BloodGroup;
     units: number;
     hospitalId: string;
-    hospitalName: string;
-    urgency: UrgencyLevel;
-    patientName: string;
-    patientPhone: string;
-    requiredByTime: string;
-    location: string;
-    component: BloodComponent;
-    notes?: string;
-  }): BloodRequest => {
-    const randomNum = Math.floor(1000 + Math.random() * 9000);
-    const newId = `req-bc${randomNum}`;
-    const displayId = `BC${randomNum}`;
-    const nowIso = new Date().toISOString();
+    linkedRequestId?: string;
+    onBehalfOfPatientName: string;
+    note?: string;
+  }) => Promise<void>;
+  startLiveDonation: (city: string, hospitalId?: string) => Promise<void>;
+  toggleDonorAvailability: (available: boolean) => Promise<void>;
+  updateUserLocation: (city: string, latitude: number, longitude: number) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
+  toggleSimulationPaused: () => Promise<void>;
+  resetAllData: () => Promise<void>;
+}
 
-    const newRequest: BloodRequest = {
-      id: newId,
-      requestIdDisplay: displayId,
-      patientId: 'patient-current',
-      patientName: params.patientName,
-      patientPhone: params.patientPhone,
-      hospitalId: params.hospitalId,
-      hospitalName: params.hospitalName,
-      bloodGroup: params.bloodGroup,
-      component: params.component,
-      units: params.units,
-      urgency: params.urgency,
-      status: 'created',
-      location: params.location,
-      distanceKm: 2.1,
-      requiredByTime: params.requiredByTime,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      notes: params.notes,
-    };
+const BloodConnectContext = createContext<BloodConnectContextType | undefined>(undefined);
+const THEME_KEY = 'bloodconnect_theme_v2';
 
-    setRequests((prev) => [newRequest, ...prev]);
-    setActiveTrackingRequestId(newId);
+export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [store, setStore] = useState<DemoStore>(() => readDemoStoreSync());
+  const [session, setSession] = useState<AuthSession | null>(() => readSessionSync());
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isMutating, setIsMutating] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<MainNavTab>('home');
+  const [activeToast, setActiveToast] = useState<NotificationItem | null>(null);
+  const [activeTrackingRequestId, setActiveTrackingRequestId] = useState<string | null>(
+    () => store.requests[0]?.id ?? 'req-bc1024'
+  );
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(THEME_KEY) === 'dark';
+    } catch {
+      return false;
+    }
+  });
 
-    // MATCHING LOGIC (Section 6)
-    // 1. Blood group compatible
-    // 2. Donor available
-    // 3. Within 10 km
-    // 4. Eligible (last donation > 90 days)
-    const matchedDonors = donors.filter((donor) => {
-      const compatible = isDonorCompatible(donor.bloodGroup, params.bloodGroup);
-      const isEligible = isDonorEligible(donor.lastDonationDate);
-      const inRadius = donor.distanceKm <= 10;
-      return donor.available && compatible && isEligible && inRadius;
-    });
+  const toastTimerRef = useRef<number | null>(null);
 
-    // Push notification to Hospital staff
-    triggerNotification({
-      targetRole: 'hospital',
-      requestId: newId,
-      title: 'New Emergency Blood Request',
-      message: `🚨 New ${params.bloodGroup} emergency request — ${params.units} units required by ${params.patientName}.`,
-      urgency: 'emergency',
-    });
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
+    try {
+      localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  }, [darkMode]);
 
-    // Push notification to eligible nearby donors
-    if (matchedDonors.length > 0) {
-      matchedDonors.forEach((donor) => {
-        triggerNotification({
-          targetRole: 'donor',
-          targetUserId: donor.userId,
-          requestId: newId,
-          title: 'Emergency Blood Request Nearby',
-          message: `🚨 An ${params.bloodGroup} emergency request is ${donor.distanceKm} km from you at ${params.hospitalName}.`,
-          urgency: 'emergency',
-        });
+  const showToast = useCallback((notif: NotificationItem) => {
+    setActiveToast(notif);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setActiveToast(null);
+    }, 5200);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setActiveToast(null);
+  }, []);
+
+  // Initial async hydration
+  useEffect(() => {
+    let active = true;
+    demoApi
+      .fetchStore()
+      .then((loaded) => {
+        if (!active) return;
+        setStore(loaded);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setStore(createSeedStore());
+        setIsLoading(false);
       });
-    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
-    return newRequest;
-  };
-
-  /**
-   * Donor accepts urgent request
-   */
-  const acceptRequestAsDonor = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    setRequests((prev) =>
-      prev.map((req) => {
-        if (req.id === requestId) {
-          return {
-            ...req,
-            status: 'donor_hospital_found',
-            matchedDonorId: currentDonor.userId,
-            matchedDonorName: `${currentDonor.name} (Verified Donor)`,
-            donorAcceptedAt: nowIso,
-            updatedAt: nowIso,
-          };
+  // Cross-tab synchronization via window storage event
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DEMO_STORE_KEY && e.newValue) {
+        try {
+          const next = JSON.parse(e.newValue) as DemoStore;
+          setStore((prev) => {
+            const newest = next.notifications[0];
+            if (newest && prev.notifications[0]?.id !== newest.id && !newest.read) {
+              showToast(newest);
+            }
+            return next;
+          });
+        } catch {
+          // ignore malformed external write
         }
-        return req;
-      })
-    );
+      }
+      if (e.key === AUTH_SESSION_KEY) {
+        setSession(readSessionSync());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [showToast]);
 
-    const targetReq = requests.find((r) => r.id === requestId);
-    const reqGroup = targetReq?.bloodGroup || 'Blood';
-
-    // Notify patient
-    triggerNotification({
-      targetRole: 'patient',
-      requestId,
-      title: 'Donor Found & Accepted',
-      message: `🩸 Your ${reqGroup} request has been accepted by verified donor ${currentDonor.name}.`,
-      urgency: 'normal',
-    });
-
-    // Notify hospital
-    triggerNotification({
-      targetRole: 'hospital',
-      requestId,
-      title: 'Donor Confirmed for Request',
-      message: `✅ Donor ${currentDonor.name} (${currentDonor.bloodGroup}) accepted request #${targetReq?.requestIdDisplay || requestId}.`,
-      urgency: 'normal',
-    });
-  };
-
-  const declineRequestAsDonor = (requestId: string) => {
-    // In MVP, declining simply removes or dismisses from current donor's immediate view
-  };
-
-  /**
-   * Hospital confirms request / supplies blood
-   */
-  const confirmRequestAsHospital = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    let targetReq: BloodRequest | undefined;
-
-    setRequests((prev) =>
-      prev.map((req) => {
-        if (req.id === requestId) {
-          targetReq = req;
-          return {
-            ...req,
-            status: 'confirmation_pending',
-            hospitalConfirmedAt: nowIso,
-            updatedAt: nowIso,
-          };
-        }
-        return req;
-      })
-    );
-
-    // Deduct units from hospital inventory
-    if (targetReq) {
-      setInventories((prev) =>
-        prev.map((inv) => {
-          if (
-            inv.hospitalId === currentHospital.id &&
-            inv.bloodGroup === targetReq?.bloodGroup &&
-            inv.component === targetReq?.component
-          ) {
-            return {
-              ...inv,
-              units: Math.max(0, inv.units - (targetReq?.units || 1)),
-              updatedAt: nowIso,
-            };
+  // Live simulation every 15-25 seconds when logged in & unpaused
+  useEffect(() => {
+    if (!session || store.simulationPaused) return;
+    let timeoutId: number;
+    const scheduleNext = () => {
+      const intervalMs = 15000 + Math.floor(Math.random() * 10000);
+      timeoutId = window.setTimeout(async () => {
+        try {
+          const res = await demoApi.generateSimulatedEvent();
+          if (res) {
+            setStore(res.store);
+            showToast(res.notification);
           }
-          return inv;
-        })
-      );
+        } catch {
+          // ignore simulation tick error
+        }
+        scheduleNext();
+      }, intervalMs);
+    };
+    scheduleNext();
+    return () => window.clearTimeout(timeoutId);
+  }, [session, store.simulationPaused, showToast]);
+
+  const currentRole: UserRole = session?.activeRole ?? 'patient';
+
+  const setCurrentRole = useCallback(
+    (role: UserRole) => {
+      if (!session || session.mode === 'hospital') return;
+      if (role === 'hospital') return;
+      const next: AuthSession = { ...session, activeRole: role };
+      setSession(next);
+      writeSessionSync(next);
+    },
+    [session]
+  );
+
+  const currentUser = useMemo(() => {
+    if (!session || session.mode === 'hospital') return null;
+    return store.users.find((u) => u.id === session.userId) ?? store.users[0] ?? null;
+  }, [session, store.users]);
+
+  const currentDonor = useMemo(() => {
+    if (session?.mode === 'individual') {
+      const match = store.donors.find((d) => d.userId === session.userId);
+      if (match) return match;
     }
+    return store.donors[0];
+  }, [session, store.donors]);
 
-    // Notify patient
-    triggerNotification({
-      targetRole: 'patient',
-      requestId,
-      title: 'Request Confirmed by Hospital',
-      message: `🩸 Your ${targetReq?.bloodGroup || 'O+'} request has been accepted by ${currentHospital.name}. Verification in progress.`,
-      urgency: 'normal',
+  const currentHospital = useMemo(() => {
+    if (session?.hospitalId) {
+      const match = store.hospitals.find((h) => h.id === session.hospitalId);
+      if (match) return match;
+    }
+    return store.hospitals[0];
+  }, [session, store.hospitals]);
+
+  const runMutation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
+    setIsMutating(true);
+    setError(null);
+    try {
+      return await fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Something went wrong.';
+      setError(msg);
+      throw err;
+    } finally {
+      setIsMutating(false);
+    }
+  }, []);
+
+  const checkPhoneRegistered = useCallback((phone10: string) => {
+    return demoApi.checkPhoneRegistered(phone10);
+  }, []);
+
+  const completeIndividualAuth = useCallback(
+    async (params: {
+      phone10: string;
+      name?: string;
+      bloodGroup?: BloodGroup;
+      age?: number;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+      availableToDonate?: boolean;
+    }) => {
+      await runMutation(async () => {
+        const res = await demoApi.completeIndividualAuth(params);
+        setStore(res.store);
+        setSession(res.session);
+        setActiveTab('home');
+      });
+    },
+    [runMutation]
+  );
+
+  const loginHospital = useCallback(
+    async (emailOrId: string, password: string) => {
+      await runMutation(async () => {
+        const res = await demoApi.loginHospital({ emailOrId, password });
+        setStore(res.store);
+        setSession(res.session);
+        setActiveTab('home');
+      });
+    },
+    [runMutation]
+  );
+
+  const switchHospital = useCallback(
+    async (hospitalId: string) => {
+      if (!session) return;
+      const next = await demoApi.switchHospital(hospitalId, session);
+      setSession(next);
+    },
+    [session]
+  );
+
+  const logout = useCallback(() => {
+    writeSessionSync(null);
+    setSession(null);
+    setActiveTab('home');
+  }, []);
+
+  const updateHospitalInventory = useCallback(
+    async (
+      hospitalId: string,
+      bloodGroup: BloodGroup,
+      units: number,
+      component: BloodComponent = 'Red Blood Cells',
+      broadcast = false
+    ) => {
+      await runMutation(async () => {
+        const res = await demoApi.updateHospitalStock({
+          hospitalId,
+          bloodGroup,
+          units,
+          component,
+          broadcast,
+        });
+        setStore(res.store);
+        showToast(res.notification);
+      });
+    },
+    [runMutation, showToast]
+  );
+
+  const createEmergencyRequest = useCallback(
+    async (params: {
+      bloodGroup: BloodGroup;
+      units: number;
+      hospitalId: string;
+      urgency: UrgencyLevel;
+      patientName: string;
+      patientPhone: string;
+      requiredByTime: string;
+      component?: BloodComponent;
+      notes?: string;
+      isHospitalUrgentNeed?: boolean;
+    }) => {
+      return runMutation(async () => {
+        const res = await demoApi.createBloodRequest({
+          ...params,
+          patientId: currentUser?.id || 'patient-current',
+        });
+        setStore(res.store);
+        setActiveTrackingRequestId(res.request.id);
+        showToast(res.notification);
+        return res.request;
+      });
+    },
+    [currentUser, runMutation, showToast]
+  );
+
+  const acceptRequestAsDonor = useCallback(
+    async (requestId: string, hospitalId?: string, scheduledTime?: string) => {
+      await runMutation(async () => {
+        const res = await demoApi.acceptRequestAsDonor({
+          requestId,
+          donorId: currentDonor.userId,
+          hospitalId,
+          scheduledTime,
+        });
+        setStore(res.store);
+        showToast(res.notification);
+      });
+    },
+    [currentDonor.userId, runMutation, showToast]
+  );
+
+  const updateRequestStatus = useCallback(
+    async (requestId: string, status: RequestStatus) => {
+      await runMutation(async () => {
+        const res = await demoApi.updateRequestStatus({ requestId, status });
+        setStore(res.store);
+        showToast(res.notification);
+      });
+    },
+    [runMutation, showToast]
+  );
+
+  const registerExternalDonation = useCallback(
+    async (params: {
+      donorName: string;
+      donorPhone: string;
+      bloodGroup: BloodGroup;
+      units: number;
+      hospitalId: string;
+      linkedRequestId?: string;
+      onBehalfOfPatientName: string;
+      note?: string;
+    }) => {
+      await runMutation(async () => {
+        const res = await demoApi.registerExternalDonation(params);
+        setStore(res.store);
+        showToast(res.notification);
+      });
+    },
+    [runMutation, showToast]
+  );
+
+  const startLiveDonation = useCallback(
+    async (city: string, hospitalId?: string) => {
+      await runMutation(async () => {
+        const res = await demoApi.startLiveDonation({
+          donorId: currentDonor.userId,
+          city,
+          hospitalId,
+        });
+        setStore(res.store);
+        showToast(res.notification);
+      });
+    },
+    [currentDonor.userId, runMutation, showToast]
+  );
+
+  const toggleDonorAvailability = useCallback(
+    async (available: boolean) => {
+      await runMutation(async () => {
+        const next = await demoApi.toggleDonorAvailability(currentDonor.userId, available);
+        setStore(next);
+      });
+    },
+    [currentDonor.userId, runMutation]
+  );
+
+  const updateUserLocation = useCallback(
+    async (city: string, latitude: number, longitude: number) => {
+      const uid = currentUser?.id || currentDonor.userId;
+      await runMutation(async () => {
+        const next = await demoApi.updateUserLocation(uid, city, latitude, longitude);
+        setStore(next);
+      });
+    },
+    [currentDonor.userId, currentUser?.id, runMutation]
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    const next = await demoApi.markAllNotificationsRead();
+    setStore(next);
+  }, []);
+
+  const markNotificationRead = useCallback(async (id: string) => {
+    const next = await demoApi.markNotificationRead(id);
+    setStore(next);
+  }, []);
+
+  const toggleSimulationPaused = useCallback(async () => {
+    const next = await demoApi.setSimulationPaused(!store.simulationPaused);
+    setStore(next);
+  }, [store.simulationPaused]);
+
+  const resetAllData = useCallback(async () => {
+    await runMutation(async () => {
+      const next = await demoApi.resetDemoData();
+      setStore(next);
+      setActiveTrackingRequestId(next.requests[0]?.id ?? null);
     });
-  };
-
-  /**
-   * Mark as fulfilled
-   */
-  const fulfillRequest = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    setRequests((prev) =>
-      prev.map((req) =>
-        req.id === requestId
-          ? { ...req, status: 'fulfilled', updatedAt: nowIso }
-          : req
-      )
-    );
-
-    const targetReq = requests.find((r) => r.id === requestId);
-
-    triggerNotification({
-      targetRole: 'patient',
-      requestId,
-      title: 'Blood Transfusion Fulfilled',
-      message: `✅ Blood request #${targetReq?.requestIdDisplay || requestId} is successfully fulfilled!`,
-      urgency: 'normal',
-    });
-  };
-
-  const cancelRequest = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    setRequests((prev) =>
-      prev.map((req) =>
-        req.id === requestId
-          ? { ...req, status: 'cancelled', updatedAt: nowIso }
-          : req
-      )
-    );
-  };
-
-  const resetAllData = () => {
-    setInventories(INITIAL_INVENTORIES);
-    setDonors(INITIAL_DONORS);
-    setRequests(INITIAL_REQUESTS);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setActiveTrackingRequestId('req-bc1024');
-    localStorage.removeItem(STORAGE_KEYS.INVENTORIES);
-    localStorage.removeItem(STORAGE_KEYS.DONORS);
-    localStorage.removeItem(STORAGE_KEYS.REQUESTS);
-    localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
-    localStorage.removeItem(STORAGE_KEYS.ACTIVE_REQUEST_ID);
-  };
+  }, [runMutation]);
 
   return (
     <BloodConnectContext.Provider
       value={{
+        isLoading,
+        isMutating,
+        error,
+        clearError: () => setError(null),
+        session,
+        isAuthenticated: Boolean(session),
         currentRole,
         setCurrentRole,
-        patientPhone,
-        patientName,
-        isPatientLoggedIn,
-        loginPatient,
-        logoutPatient,
+        activeTab,
+        setActiveTab,
+        currentUser,
         currentDonor,
-        isDonorLoggedIn: true,
-        loginDonor,
-        toggleDonorAvailability,
-        logoutDonor,
         currentHospital,
-        isHospitalLoggedIn: true,
-        loginHospital,
-        logoutHospital,
-        hospitals,
-        inventories,
-        donors,
-        requests,
-        notifications,
+        users: store.users,
+        hospitals: store.hospitals,
+        inventories: store.bloodStock,
+        donors: store.donors,
+        requests: store.requests,
+        donations: store.donations,
+        notifications: store.notifications,
+        liveEvents: store.liveEvents,
+        simulationPaused: store.simulationPaused,
         activeToast,
+        showToast,
         dismissToast,
+        activeTrackingRequestId,
+        setActiveTrackingRequestId,
+        darkMode,
+        toggleDarkMode: () => setDarkMode((v) => !v),
+        checkPhoneRegistered,
+        completeIndividualAuth,
+        loginHospital,
+        switchHospital,
+        logout,
         updateHospitalInventory,
         createEmergencyRequest,
         acceptRequestAsDonor,
-        declineRequestAsDonor,
-        confirmRequestAsHospital,
-        fulfillRequest,
-        cancelRequest,
+        updateRequestStatus,
+        registerExternalDonation,
+        startLiveDonation,
+        toggleDonorAvailability,
+        updateUserLocation,
+        markAllNotificationsRead,
+        markNotificationRead,
+        toggleSimulationPaused,
         resetAllData,
-        activeTrackingRequestId,
-        setActiveTrackingRequestId,
       }}
     >
       {children}
@@ -573,10 +553,8 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 };
 
-export function useBloodConnect(): BloodConnectContextType {
-  const context = useContext(BloodConnectContext);
-  if (!context) {
-    throw new Error('useBloodConnect must be used within a BloodConnectProvider');
-  }
-  return context;
-}
+export const useBloodConnect = (): BloodConnectContextType => {
+  const ctx = useContext(BloodConnectContext);
+  if (!ctx) throw new Error('useBloodConnect must be used inside BloodConnectProvider');
+  return ctx;
+};

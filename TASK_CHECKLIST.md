@@ -1,58 +1,49 @@
 # TASK_CHECKLIST.md — Blood Connector Full Interactive DEMO
 
-Status Legend: `[x]` Done | `[~]` Partially Present in MVP (Needs Upgrade/Wiring) | `[ ]` Remaining
+Status Legend: `[x]` Done
 
 ## Phase 1: Inspect & Data Layer (`demoStore`, `services/api.ts`, Seed Data)
-- [x] Inspect existing BloodConnect codebase, git state (`c9df010`), and build/lint baseline
-- [x] Remove orphaned Supabase, Email OTP, and compatibility test merge artifacts
-- [x] Install `leaflet` and `@types/leaflet` (`leaflet@1.9.4`, `@types/leaflet@1.9.23`)
-- [~] Expand `src/types.ts`; complete seed/consumer migration and add missing `PublicDonorPin`
-- [ ] Create Karnataka seed data (`Sullia`, `Puttur`, `Mangaluru`, `Bengaluru`, `Mysuru`, `Madikeri`, `Udupi`: ~6 hospitals, ~25 Indian-named donors across all 8 groups, ~6 open requests, ~10 past donations, unread notifications)
-- [ ] Create `src/services/api.ts` + `demoStore` in `localStorage` with 300–800ms async delays, cross-tab `window.addEventListener('storage', ...)` sync, and `resetDemoData()`
-- [ ] Refactor `src/context/BloodConnectContext.tsx` to consume `services/api.ts` and expose loading/error states + live sync
+- [x] Inspect existing BloodConnect codebase, git state (`c9df010`), and clean up orphaned merge files
+- [x] Install `leaflet` and `@types/leaflet`
+- [x] Expand `src/types.ts` for `demoStore` (`users`, `donors`, `patients`, `hospitals`, `bloodStock`, `requests` 5-stage statuses, `donations`, `notifications`, `liveEvents`, `authSession`)
+- [x] Create Karnataka seed data (`Sullia`, `Puttur`, `Mangaluru`, `Bengaluru`, `Mysuru`, `Madikeri`, `Udupi`: 6 hospitals, 25 donors across all 8 groups, 6 requests, 10 past donations, live events, unread notifications)
+- [x] Create `src/services/api.ts` + `demoStore` in `localStorage` with 300–650ms async delays, cross-tab `window.addEventListener('storage', ...)` sync, and `resetDemoData()`
+- [x] Refactor `src/context/BloodConnectContext.tsx` to consume `services/api.ts`
 
-## Phase 2: Logins & Protected Routing
-- [~] Upgrade `AuthPage.tsx` (existing 10-digit + OTP `123456` exists) → 6 auto-focus OTP boxes, 30s resend timer, `"Demo OTP: 123456"` toast, shake animation on wrong OTP, first-time user quick profile setup (name, blood group, age, city, "Use my location" demo button, "Available to donate" toggle), returning numbers skip setup
-- [ ] Create separate Hospital Login view/route (`hospital@demo.com` / `demo123` + visible credentials + "Demo Login" quick button)
-- [ ] Enforce protected routes/guards (Patient/Donor session vs. Hospital session; logout confirm dialog clearing session only)
+## Phase 2: Logins & Protected Routes
+- [x] Upgrade `AuthPage.tsx` with 6 auto-focus OTP boxes, 30s resend timer, `"Demo OTP: 123456"` toast, shake animation on wrong OTP, first-time user quick profile setup, and returning-number skip
+- [x] Add separate Hospital Login view/route (`/hospital-login`) with visible credentials (`hospital@demo.com` / `demo123`) and `"Demo Login"` button
+- [x] Enforce protected routes per session role and logout confirmation dialog clearing session only
 
-## Phase 3: App Shell & Header (Patient / Donor)
-- [~] Upgrade `Navbar.tsx` and `App.tsx` → logo + heartbeat pulse, centered animated sliding pill `PATIENT / DONOR` switch, notification bell with unread badge, avatar menu (Profile, Reset demo data, Logout), light/dark mode toggle
-- [ ] Implement responsive shell: mobile top bar + switch + bottom navigation (`Home`, `Map`, `Activity`, `Profile`) at `<640px`; multi-column desktop dashboard nav at `>1024px`
-- [ ] Add smooth slide/fade transition when switching Patient ↔ Donor while preserving logged-in user
+## Phase 3: App Shell & Header (Patient / Donor / Hospital)
+- [x] Upgrade `Navbar.tsx` & `App.tsx` with heartbeat blood-drop logo, animated sliding pill `PATIENT / DONOR` switch, notification bell badge, dark/light mode toggle, avatar menu (Profile, Reset demo data, Logout)
+- [x] Responsive navigation: mobile bottom nav (`<640px`), multi-column desktop dashboard (`>1024px`), slide/fade mode transitions
 
 ## Phase 4: Patient Mode
-- [~] Upgrade `PatientView.tsx` → Home (greeting, prominent "Request Blood" button, active requests with live status, nearby availability summary)
-- [ ] Build 8-blood-group grid (`A+`..`O-`) showing nearby hospital units + available donor counts; tap group → hospitals with stock + compatible donors (masked phone `+91 98XXX XX123`, distance, last donated, "Request" button)
-- [ ] Add interactive ABO/Rh compatibility helper
-- [~] Upgrade `EmergencyRequestModal.tsx` & `RequestTracker.tsx` → 5-stage animated timeline (`Requested` → `Donor Matched` → `Donor On The Way` → `Donated at Hospital` → `Fulfilled`) + success drop-fill animation
-- [ ] Add "Donate / Add a Donor" form inside Patient Mode (registers donation under external donor details, optionally linked to patient's open request; appears in Donor activity, Hospital portal & Map)
+- [x] Home dashboard (greeting, `"Request Blood"` CTA, active request live card, availability stats)
+- [x] 8-blood-group grid (`A+`..`O-`) with nearby hospital units + compatible donor counts and drilldown lists (masked phone `+91 98XXX XX123`, `"Request"` button)
+- [x] Interactive ABO/Rh compatibility helper
+- [x] Request Blood modal & 5-stage animated timeline (`Requested` → `Donor Matched` → `Donor On The Way` → `Donated at Hospital` → `Fulfilled`)
+- [x] `"Donate / Add a Donor"` flow registering external donor donations on patient's behalf (optionally linked to open request)
 
 ## Phase 5: Donor Mode Upgrade
-- [~] Restyle & upgrade `DonorView.tsx` + `DonorRequestDetailModal.tsx` to new design system
-- [ ] Add eligibility card (next eligible date, 90-day rule), count-up stats (`totalDonations`, `livesImpacted`)
-- [ ] Upgrade Requests feed: compatible requests sorted by urgency then distance, critical pulse, `"I'll Donate"` with hospital + time picker
-- [ ] Add `"Donating Now"` live feed + `"I'm Donating Now"` button (pick/use location → creates live pulsing donation event on all maps/feeds)
-- [ ] Add donation history + achievement badges (`First Donation`, `5x Hero`, `Life Saver`, etc.)
+- [x] Restyled Donor dashboard with availability toggle, 90-day eligibility card, and count-up donation/impact metrics
+- [x] Compatible requests feed sorted by urgency then distance, pulsing critical badge, `"I'll Donate"` hospital + time picker
+- [x] `"Donating Now"` live feed, `"I'm Donating Now"` location broadcast, and donation history with badges
 
 ## Phase 6: Hospital Portal
-- [~] Upgrade `HospitalView.tsx` + `InventoryUpdateModal.tsx` → 8 blood-group stock cards with Critical/Low/Good level bars, scheduled donors, today's donations, mini charts
-- [ ] Add `+/-` stock controls & `"We have blood available"` quick broadcast (instantly updates Patient grid, Donor view, Map popup, and sends notification)
-- [ ] Upgrade request workflow: accept/assign, mark donor arrived, mark donated/fulfilled (syncs to Patient & Donor timelines)
-- [ ] Add `"Post urgent need"` form (broadcasts pulsing critical request + notification)
+- [x] 8 blood-group stock cards with Critical/Low/Good bars, inline `+/-` controls, stock modal, and `"We Have Blood Available"` broadcast
+- [x] Mini stock distribution chart, scheduled donors list, today's donations metric, request workflow progression, and `"Post Urgent Need"` broadcast
 
 ## Phase 7: Map (Patient, Donor, Hospital)
-- [~] Upgrade `src/components/Map/BloodMap.tsx` with Leaflet + OpenStreetMap tiles (free, no API key), auto-center on user location (fallback Karnataka)
-- [ ] Add marker types, legend & filters (blood group, marker type): green donors, red pulsing live donations, blue hospitals with live stock popup, orange/red blood requests
-- [ ] Add animated flowing dashed connecting line (`Donor → Hospital → Patient`) when a donor accepts a request
-- [ ] Responsive layout: full-screen map + draggable bottom sheet on mobile; split view (map + list) on desktop
+- [x] Interactive Leaflet + OpenStreetMap map with auto-center, legend, blood group & marker type filters (donors, live donations, hospitals with live stock popup, requests)
+- [x] Animated flowing dashed connecting line (`Donor → Hospital → Patient`) for matched/en-route requests
+- [x] Mobile collapsible bottom sheet & desktop side-by-side split view
 
 ## Phase 8: Notifications & Live Simulation
-- [~] Upgrade `NotificationsModal.tsx` & `NotificationToast.tsx` → desktop bell dropdown / mobile full-screen sheet, `"Mark all read"`, tap notification → opens related screen
-- [ ] Add 15–25s Live Simulation engine (random realistic Karnataka events: live donation, hospital stock change, new request) + pause/resume toggle
+- [x] Desktop notification dropdown & mobile full-screen sheet with unread badge, `"Mark all read"`, click-to-navigate, and toast pop-ups
+- [x] 15–25s Live Simulation engine generating Karnataka events with pause/resume toggle
 
 ## Phase 9: Animation Polish, Responsive & Final QA
-- [ ] Add signature animations (hero network SVG/CSS node graph, heartbeat logo, skeleton loaders, count-up numbers, blood-drop fill success) respecting `prefers-reduced-motion`
-- [ ] Verify empty, loading, and error states across all views
-- [ ] Verify responsive layout at `375px`, `768px`, and `1440px` (tap targets ≥44px, zero horizontal scroll)
-- [ ] Verify `npm run lint` (`tsc --noEmit`), `npm run build`, and zero browser console errors
+- [x] Hero network SVG animation, heartbeat logo, skeleton loaders, count-up numbers, blood-drop fill success modal, `prefers-reduced-motion` support
+- [x] Verified `tsc --noEmit`, `vite build`, live browser flows, zero console errors, and responsive layout at `375px`, `768px`, and `1440px`

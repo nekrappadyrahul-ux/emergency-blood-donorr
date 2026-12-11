@@ -1,230 +1,137 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Building2, Clock, HeartHandshake, MapPin, ShieldCheck, X } from 'lucide-react';
 import { useBloodConnect } from '../../context/BloodConnectContext';
-import { BloodRequest } from '../../types';
-import {
-  AlertCircle,
-  X,
-  CheckCircle2,
-  Phone,
-  Navigation,
-  Clock,
-  ShieldCheck,
-  Building2,
-  Lock
-} from 'lucide-react';
 import { formatRelativeTime } from '../../data/compatibility';
+import { BloodRequest } from '../../types';
 
 interface DonorRequestDetailModalProps {
   request: BloodRequest | null;
-  isOpen: boolean;
   onClose: () => void;
+  onAccepted?: (req: BloodRequest) => void;
 }
+
+const TIME_SLOTS = [
+  'Immediate (Within 30 mins)',
+  'Within 1 hour',
+  'Within 2 hours',
+  'Today, Evening (5:00 PM)',
+  'Tomorrow Morning (9:00 AM)',
+];
 
 export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = ({
   request,
-  isOpen,
   onClose,
+  onAccepted,
 }) => {
-  const {
-    currentDonor,
-    acceptRequestAsDonor,
-    declineRequestAsDonor,
-    hospitals,
-  } = useBloodConnect();
+  const { hospitals, acceptRequestAsDonor, isMutating } = useBloodConnect();
+  const [hospitalId, setHospitalId] = useState('');
+  const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[1]);
 
-  const [hasJustAccepted, setHasJustAccepted] = useState<boolean>(false);
+  useEffect(() => {
+    if (request) {
+      setHospitalId(request.hospitalId);
+      setTimeSlot(request.urgency === 'Critical' ? TIME_SLOTS[0] : TIME_SLOTS[1]);
+    }
+  }, [request]);
 
-  if (!isOpen || !request) return null;
+  if (!request) return null;
 
-  const hospital =
-    hospitals.find((h) => h.id === request.hospitalId) || hospitals[0];
-
-  const isAcceptedByCurrentDonor =
-    request.matchedDonorId === currentDonor.userId || hasJustAccepted;
-
-  const handleAccept = () => {
-    acceptRequestAsDonor(request.id);
-    setHasJustAccepted(true);
-  };
-
-  const handleDecline = () => {
-    declineRequestAsDonor(request.id);
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await acceptRequestAsDonor(request.id, hospitalId || request.hospitalId, timeSlot);
     onClose();
+    onAccepted?.(request);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-      <div
-        id="donor-request-modal"
-        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
-      >
-        {/* Header */}
-        <div
-          className={`p-6 ${
-            isAcceptedByCurrentDonor
-              ? 'bg-emerald-600 text-white'
-              : 'bg-red-600 text-white'
-          } flex items-center justify-between`}
-        >
-          <div className="flex items-center gap-2.5">
-            {isAcceptedByCurrentDonor ? (
-              <CheckCircle2 className="w-6 h-6" />
-            ) : (
-              <AlertCircle className="w-6 h-6 animate-pulse" />
-            )}
-            <div>
-              <h3 className="text-lg font-black tracking-tight">
-                {isAcceptedByCurrentDonor
-                  ? 'Request Accepted'
-                  : '🚨 Urgent Blood Request'}
-              </h3>
-              <p className="text-xs opacity-90">
-                Request #{request.requestIdDisplay} • {request.location}
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-black uppercase text-rose-600">
+              {request.urgency} • {request.requestIdDisplay}
+            </span>
+            <h3 className="text-base font-black">
+              {request.units}u {request.bloodGroup} ({request.component})
+            </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-white/80 hover:text-white p-1 rounded-lg"
+            aria-label="Close"
+            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
-          {/* Main Specs */}
-          <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <div className="flex items-baseline justify-between">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Required Group
-                </span>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-3xl font-black text-red-600">
-                    {request.bloodGroup}
-                  </span>
-                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                    needed
-                  </span>
-                </div>
-              </div>
-
-              <div className="text-right">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Units
-                </span>
-                <p className="text-xl font-black text-slate-900 dark:text-white mt-0.5">
-                  {request.units} {request.units === 1 ? 'Unit' : 'Units'}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span className="text-slate-400 block">Hospital</span>
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {request.hospitalName}
-                </span>
-              </div>
-              <div className="text-right">
-                <span className="text-slate-400 block">Distance</span>
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {request.distanceKm || 2.0} km away
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Required:</span>
-              <span className="font-black text-red-600 bg-red-50 dark:bg-red-950 px-2 py-0.5 rounded-sm">
-                {request.urgency}
-              </span>
-            </div>
-
-            {request.notes && (
-              <p className="mt-3 text-xs italic text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
-                "{request.notes}"
-              </p>
-            )}
+        <form onSubmit={handleConfirm} className="p-5 space-y-4">
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3.5 text-xs space-y-1.5">
+            <p className="font-extrabold text-slate-900 dark:text-white">
+              Patient: {request.patientName}
+            </p>
+            <p className="text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-rose-600" />
+              {request.hospitalName} ({request.city}) • {request.distanceKm} km
+            </p>
+            <p className="text-slate-500">
+              Requested {formatRelativeTime(request.createdAt)} • Needed by {request.requiredByTime}
+            </p>
+            {request.notes && <p className="italic text-slate-500">“{request.notes}”</p>}
           </div>
 
-          {/* Post Acceptance Screen (Section 3) */}
-          {isAcceptedByCurrentDonor ? (
-            <div className="space-y-4 animate-in fade-in">
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200">
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>✅ You accepted this request.</span>
-                </div>
-                <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-1">
-                  The hospital blood bank and patient attendant have been notified. Please report to the transfusion counter.
-                </p>
-              </div>
+          <div>
+            <label className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5 mb-1">
+              <Building2 className="w-3.5 h-3.5 text-sky-600" />
+              Pick Donation Hospital
+            </label>
+            <select
+              value={hospitalId}
+              onChange={(e) => setHospitalId(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold"
+            >
+              {hospitals.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name} ({h.city})
+                </option>
+              ))}
+            </select>
+          </div>
 
-              {/* Hospital Contact Info */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Hospital
-                  </span>
-                  <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                    {hospital.name}
-                  </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">{hospital.address}</p>
-                </div>
+          <div>
+            <label className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5 mb-1">
+              <Clock className="w-3.5 h-3.5 text-emerald-600" />
+              Arrival / Donation Time
+            </label>
+            <select
+              value={timeSlot}
+              onChange={(e) => setTimeSlot(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold"
+            >
+              {TIME_SLOTS.map((slot) => (
+                <option key={slot} value={slot}>
+                  {slot}
+                </option>
+              ))}
+            </select>
+          </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2">
-                  <a
-                    href={`tel:${hospital.phone}`}
-                    id="donor-call-hospital-btn"
-                    className="py-3 px-3 bg-white dark:bg-slate-700 hover:bg-slate-100 text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-600 font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs"
-                  >
-                    <Phone className="w-4 h-4 text-red-600" />
-                    <span>[ 📞 CALL ]</span>
-                  </a>
-                  <a
-                    href={`https://maps.google.com/?q=${hospital.latitude},${hospital.longitude}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    id="donor-get-directions-btn"
-                    className="py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20"
-                  >
-                    <Navigation className="w-4 h-4" />
-                    <span>[ 🗺️ DIRECTIONS ]</span>
-                  </a>
-                </div>
-              </div>
+          <div className="flex items-center gap-2 text-[11px] text-slate-500">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              Accepting updates the patient timeline, hospital queue, and map route instantly.
+            </span>
+          </div>
 
-              {/* Privacy protection notice */}
-              <div className="flex items-start gap-2 p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-[11px] text-slate-500">
-                <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
-                <span>
-                  <strong>Privacy Protected:</strong> Your personal phone number remains private and is never shown publicly.
-                </span>
-              </div>
-            </div>
-          ) : (
-            /* Action Buttons: Accept / Decline */
-            <div className="space-y-2.5">
-              <button
-                id="donor-accept-request-btn"
-                onClick={handleAccept}
-                className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black rounded-2xl text-sm shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition"
-              >
-                <CheckCircle2 className="w-5 h-5" />
-                <span>[ ACCEPT REQUEST ]</span>
-              </button>
-
-              <button
-                id="donor-decline-request-btn"
-                onClick={handleDecline}
-                className="w-full py-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold rounded-2xl text-xs transition"
-              >
-                [ DECLINE ]
-              </button>
-            </div>
-          )}
-        </div>
+          <button
+            type="submit"
+            disabled={isMutating}
+            className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            <HeartHandshake className="w-4 h-4" />
+            {isMutating ? 'Confirming...' : "Confirm — I'll Donate"}
+          </button>
+        </form>
       </div>
     </div>
   );

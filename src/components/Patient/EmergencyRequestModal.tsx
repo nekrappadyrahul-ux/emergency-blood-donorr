@@ -1,264 +1,228 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Calendar, Droplet, X } from 'lucide-react';
 import { useBloodConnect } from '../../context/BloodConnectContext';
-import { BloodGroup, BloodComponent, UrgencyLevel } from '../../types';
-import { AlertCircle, X, Send, ShieldAlert, Hospital as HospitalIcon } from 'lucide-react';
+import { ALL_BLOOD_GROUPS } from '../../data/compatibility';
+import { BloodComponent, BloodGroup, UrgencyLevel } from '../../types';
 
 interface EmergencyRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
-  initialBloodGroup?: BloodGroup;
-  initialUnits?: number;
-  initialHospitalId?: string;
-  initialComponent?: BloodComponent;
+  defaultBloodGroup?: BloodGroup;
+  defaultHospitalId?: string;
+  onCreated?: (requestIdDisplay: string) => void;
 }
 
 export const EmergencyRequestModal: React.FC<EmergencyRequestModalProps> = ({
   isOpen,
   onClose,
-  initialBloodGroup = 'O+',
-  initialUnits = 2,
-  initialHospitalId = 'hosp-1',
-  initialComponent = 'Red Blood Cells',
+  defaultBloodGroup = 'O+',
+  defaultHospitalId,
+  onCreated,
 }) => {
-  const { hospitals, createEmergencyRequest, patientName, patientPhone } = useBloodConnect();
+  const { hospitals, currentUser, createEmergencyRequest, isMutating } = useBloodConnect();
 
-  const [bloodGroup, setBloodGroup] = useState<BloodGroup>(initialBloodGroup);
-  const [units, setUnits] = useState<number>(initialUnits);
-  const [component, setComponent] = useState<BloodComponent>(initialComponent);
-  const [hospitalId, setHospitalId] = useState<string>(initialHospitalId);
-  const [requiredBy, setRequiredBy] = useState<UrgencyLevel>('ASAP');
-  const [name, setName] = useState<string>(patientName || 'Priya Sharma');
-  const [phone, setPhone] = useState<string>(patientPhone || '+91 98450 11223');
-  const [notes, setNotes] = useState<string>('Urgent requirement for OT / Critical Care');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [patientName, setPatientName] = useState(currentUser?.name || '');
+  const [bloodGroup, setBloodGroup] = useState<BloodGroup>(defaultBloodGroup);
+  const [component, setComponent] = useState<BloodComponent>('Red Blood Cells');
+  const [units, setUnits] = useState(2);
+  const [hospitalId, setHospitalId] = useState(defaultHospitalId || hospitals[0]?.id || 'hosp-1');
+  const [urgency, setUrgency] = useState<UrgencyLevel>('Urgent');
+  const [neededByDate, setNeededByDate] = useState(new Date().toISOString().slice(0, 10));
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setPatientName(currentUser?.name || 'Priya Sharma');
+    setBloodGroup(defaultBloodGroup);
+    if (defaultHospitalId) setHospitalId(defaultHospitalId);
+  }, [currentUser?.name, defaultBloodGroup, defaultHospitalId, isOpen]);
 
   if (!isOpen) return null;
 
-  const selectedHospital = hospitals.find((h) => h.id === hospitalId) || hospitals[0];
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-
-    setTimeout(() => {
-      createEmergencyRequest({
-        bloodGroup,
-        units,
-        component,
-        hospitalId: selectedHospital.id,
-        hospitalName: selectedHospital.name,
-        urgency: requiredBy,
-        patientName: name,
-        patientPhone: phone,
-        requiredByTime: requiredBy === 'ASAP' ? 'Immediate (ASAP)' : requiredBy,
-        location: selectedHospital.city || 'Puttur',
-        notes,
-      });
-
-      setIsSubmitting(false);
-      onClose();
-    }, 400);
+    const created = await createEmergencyRequest({
+      patientName: patientName.trim() || 'Patient',
+      patientPhone: currentUser?.phone || '+91 98450 11223',
+      bloodGroup,
+      component,
+      units,
+      hospitalId,
+      urgency,
+      requiredByTime: neededByDate,
+      notes: note.trim() || undefined,
+    });
+    onClose();
+    onCreated?.(created.requestIdDisplay);
   };
 
-  const bloodGroups: BloodGroup[] = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
-  const components: BloodComponent[] = ['Red Blood Cells', 'Whole Blood', 'Platelets', 'Plasma'];
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div
-        id="emergency-request-modal"
-        className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border-2 border-red-600/30 overflow-hidden my-6 animate-in fade-in zoom-in-95 duration-200"
-      >
-        {/* Urgent Header */}
-        <div className="bg-red-600 px-6 py-4 text-white flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4">
+      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[92vh] overflow-y-auto">
+        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center text-white">
-              <ShieldAlert className="w-5 h-5 animate-pulse" />
+            <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-600 flex items-center justify-center">
+              <Droplet className="w-5 h-5 fill-rose-600" />
             </div>
             <div>
-              <h3 className="text-lg font-black tracking-tight">
-                Emergency Blood Request
-              </h3>
-              <p className="text-xs text-red-100">
-                Alerts nearby verified donors & hospitals within 10 km
+              <h3 className="text-base font-black">Request Blood</h3>
+              <p className="text-[11px] text-slate-500">
+                Broadcasts live to compatible donors, hospital &amp; map
               </p>
             </div>
           </div>
           <button
-            id="close-emergency-modal-btn"
+            type="button"
             onClick={onClose}
-            className="text-white/80 hover:text-white p-1 rounded-lg"
+            aria-label="Close"
+            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {/* Blood Group & Units */}
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              Patient Name
+            </label>
+            <input
+              type="text"
+              value={patientName}
+              onChange={(e) => setPatientName(e.target.value)}
+              required
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-semibold outline-none focus:ring-2 focus:ring-rose-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                Blood Group *
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Blood Group
               </label>
               <select
-                id="emergency-blood-group-select"
                 value={bloodGroup}
                 onChange={(e) => setBloodGroup(e.target.value as BloodGroup)}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-sm outline-none focus:ring-2 focus:ring-red-500"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-black text-rose-600"
               >
-                {bloodGroups.map((g) => (
+                {ALL_BLOOD_GROUPS.map((g) => (
                   <option key={g} value={g}>
                     {g}
                   </option>
                 ))}
               </select>
             </div>
-
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                Units Needed *
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Units
               </label>
-              <div className="flex items-center">
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={units}
+                onChange={(e) => setUnits(Math.max(1, Number(e.target.value)))}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-bold"
+              />
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Component
+              </label>
+              <select
+                value={component}
+                onChange={(e) => setComponent(e.target.value as BloodComponent)}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-bold"
+              >
+                <option value="Red Blood Cells">Red Blood Cells</option>
+                <option value="Whole Blood">Whole Blood</option>
+                <option value="Platelets">Platelets</option>
+                <option value="Plasma">Plasma</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              Hospital
+            </label>
+            <select
+              value={hospitalId}
+              onChange={(e) => setHospitalId(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold"
+            >
+              {hospitals.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name} ({h.city})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Urgency
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['Normal', 'Urgent', 'Critical'] as UrgencyLevel[]).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setUrgency(lvl)}
+                    className={`min-h-[42px] rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                      urgency === lvl
+                        ? lvl === 'Critical'
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : lvl === 'Urgent'
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Needed By Date
+              </label>
+              <div className="relative">
+                <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
-                  id="emergency-units-input"
-                  type="number"
-                  min={1}
-                  max={10}
+                  type="date"
+                  value={neededByDate}
+                  onChange={(e) => setNeededByDate(e.target.value)}
                   required
-                  value={units}
-                  onChange={(e) => setUnits(parseInt(e.target.value) || 1)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-sm outline-none focus:ring-2 focus:ring-red-500"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 text-sm font-semibold"
                 />
               </div>
             </div>
           </div>
 
-          {/* Component & Urgency */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                Component
-              </label>
-              <select
-                id="emergency-component-select"
-                value={component}
-                onChange={(e) => setComponent(e.target.value as BloodComponent)}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold outline-none focus:ring-2 focus:ring-red-500"
-              >
-                {components.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                Required By *
-              </label>
-              <select
-                id="emergency-urgency-select"
-                value={requiredBy}
-                onChange={(e) => setRequiredBy(e.target.value as UrgencyLevel)}
-                className="w-full px-3 py-2.5 rounded-xl border border-red-300 dark:border-red-900/60 bg-red-50/50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-bold outline-none focus:ring-2 focus:ring-red-500"
-              >
-                <option value="ASAP">🚨 ASAP (Immediate)</option>
-                <option value="Within 2 hours">Within 2 hours</option>
-                <option value="Today">Today</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Hospital Selection */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-              Hospital / Delivery Location *
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              Note (optional)
             </label>
-            <div className="relative">
-              <select
-                id="emergency-hospital-select"
-                value={hospitalId}
-                onChange={(e) => setHospitalId(e.target.value)}
-                className="w-full pl-3 pr-8 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold outline-none focus:ring-2 focus:ring-red-500"
-              >
-                {hospitals.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name} — {h.address}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Patient/Attendant Name */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-              Patient / Attendant Name *
-            </label>
-            <input
-              id="emergency-patient-name-input"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Priya Sharma"
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-medium outline-none focus:ring-2 focus:ring-red-500"
+            <textarea
+              rows={2}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Ward number, surgery timing, or instructions..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 text-sm outline-none focus:ring-2 focus:ring-rose-500"
             />
           </div>
 
-          {/* Contact Number */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-              Contact Number *
-            </label>
-            <input
-              id="emergency-patient-phone-input"
-              type="tel"
-              required
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 98450 11223"
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-mono font-medium outline-none focus:ring-2 focus:ring-red-500"
-            />
-          </div>
-
-          {/* Medical Notes */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-              Clinical Context / Room / OT Details
-            </label>
-            <input
-              id="emergency-notes-input"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. ICU Bed 4, Dr. Nayak attending"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs outline-none"
-            />
-          </div>
-
-          {/* Action Button */}
-          <div className="pt-2">
-            <button
-              id="submit-emergency-request-btn"
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full py-4 px-4 bg-red-600 hover:bg-red-700 active:scale-[0.99] text-white font-black rounded-2xl text-sm shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 transition"
-            >
-              {isSubmitting ? (
-                <span>Broadcasting to network...</span>
-              ) : (
-                <>
-                  <span className="text-base">🚨</span>
-                  <span>SEND EMERGENCY REQUEST NOW</span>
-                </>
-              )}
-            </button>
-            <p className="text-[11px] text-slate-400 text-center mt-2">
-              Instantly notifies verified donors and duty blood bank officers within 10 km.
-            </p>
-          </div>
+          <button
+            type="submit"
+            disabled={isMutating}
+            className="w-full min-h-[48px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 cursor-pointer disabled:opacity-60"
+          >
+            <AlertTriangle className="w-4 h-4" />
+            {isMutating ? 'Submitting Request...' : 'Submit Blood Request'}
+          </button>
         </form>
       </div>
     </div>

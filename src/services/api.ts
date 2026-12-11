@@ -13,7 +13,7 @@ import {
   User,
 } from '../types';
 import { createSeedStore } from '../data/initialData';
-import { computeDonorBadges, isDonorCompatible } from '../data/compatibility';
+import { ALL_BLOOD_GROUPS, computeDonorBadges, isDonorCompatible } from '../data/compatibility';
 import { calculateDistanceKm, resolveAreaCoordinates } from '../data/locations';
 
 export const DEMO_STORE_KEY = 'bloodconnect_demo_store_v2';
