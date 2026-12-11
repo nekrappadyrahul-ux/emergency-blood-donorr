@@ -1,8 +1,8 @@
-# 🩸 BloodConnect MVP
+# 🩸 BloodConnect
 
 > **"Find available blood nearby and quickly connect a patient with a verified hospital or donor."**
 
-BloodConnect is a real-time blood finding and donation coordination platform designed to bridge the critical gap between patients in urgent need, verified blood centers/hospitals, and eligible voluntary donors.
+BloodConnect is a React/Vite blood-request demonstration platform. The current MVP uses centralized React Context and browser `localStorage`; it is not a real medical service and must not be presented as verified live blood availability.
 
 ---
 
@@ -27,6 +27,34 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ```bash
 npm run build
 ```
+
+The development server runs at `http://localhost:3000`.
+
+## Current Verification
+
+- `npm run build` passes.
+- `npm run lint` currently fails because orphaned merge artifacts remain:
+  - `src/lib/supabase.ts`
+  - `src/components/Auth/EmailOtpAuth.tsx`
+  - `src/components/Map/BloodMap.tsx`
+  - `src/data/compatibility.test.ts`
+
+The application shell and MVP views build because those orphaned files are not imported.
+
+## Demo Login
+
+- Patient/Donor phone login: enter any valid 10-digit mobile number.
+- Demo OTP: `123456`.
+- Hospital login: select a hospital and continue with the existing demo flow.
+
+Do not enter real medical, patient, donor, or hospital data into this demonstration.
+
+## Data and Synchronization
+
+- MVP state is stored in browser `localStorage`.
+- Demo state includes role session, inventory, donors, requests, notifications, and active tracking request.
+- Persistence is same-browser only. A real database and authenticated backend are required for cross-device synchronization.
+- The full target architecture is documented in `IMPLEMENTATION_STATUS.md`, `PROJECT_STATUS.md`, `TASK_CHECKLIST.md`, and `HANDOFF_CONTINUATION.md`.
 
 ---
 
