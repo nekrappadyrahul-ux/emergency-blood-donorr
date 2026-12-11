@@ -46,7 +46,7 @@ function SetupNotice() {
             Copy <code className="font-mono font-bold">.env.example</code> to{' '}
             <code className="font-mono font-bold">.env</code> and set{' '}
             <code className="font-mono font-bold">VITE_SUPABASE_URL</code> and{' '}
-            <code className="font-mono font-bold">VITE_SUPABASE_ANON_KEY</code>.
+            <code className="font-mono font-bold">VITE_SUPABASE_PUBLISHABLE_KEY</code>.
           </li>
           <li>Restart the Vite dev server.</li>
         </ol>
