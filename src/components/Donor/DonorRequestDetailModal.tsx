@@ -3,16 +3,12 @@ import { useBloodConnect } from '../../context/BloodConnectContext';
 import { BloodRequest } from '../../types';
 import {
   AlertCircle,
-  X,
   CheckCircle2,
-  Phone,
+  Lock,
   Navigation,
-  Clock,
-  ShieldCheck,
-  Building2,
-  Lock
+  Phone,
+  X,
 } from 'lucide-react';
-import { formatRelativeTime } from '../../data/compatibility';
 
 interface DonorRequestDetailModalProps {
   request: BloodRequest | null;
@@ -26,13 +22,15 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
   onClose,
 }) => {
   const {
-    currentDonor,
+    donorProfile,
     acceptRequestAsDonor,
     declineRequestAsDonor,
     hospitals,
   } = useBloodConnect();
 
+  const [isAccepting, setIsAccepting] = useState<boolean>(false);
   const [hasJustAccepted, setHasJustAccepted] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (!isOpen || !request) return null;
 
@@ -40,11 +38,20 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
     hospitals.find((h) => h.id === request.hospitalId) || hospitals[0];
 
   const isAcceptedByCurrentDonor =
-    request.matchedDonorId === currentDonor.userId || hasJustAccepted;
+    (donorProfile && request.matchedDonorId === donorProfile.userId) ||
+    hasJustAccepted;
 
-  const handleAccept = () => {
-    acceptRequestAsDonor(request.id);
-    setHasJustAccepted(true);
+  const handleAccept = async () => {
+    setError(null);
+    setIsAccepting(true);
+    try {
+      await acceptRequestAsDonor(request.id);
+      setHasJustAccepted(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to accept request');
+    } finally {
+      setIsAccepting(false);
+    }
   };
 
   const handleDecline = () => {
@@ -58,7 +65,6 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
         id="donor-request-modal"
         className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
       >
-        {/* Header */}
         <div
           className={`p-6 ${
             isAcceptedByCurrentDonor
@@ -92,7 +98,12 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
         </div>
 
         <div className="p-6 space-y-5">
-          {/* Main Specs */}
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 font-semibold">
+              {error}
+            </div>
+          )}
+
           <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
             <div className="flex items-baseline justify-between">
               <div>
@@ -104,7 +115,7 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
                     {request.bloodGroup}
                   </span>
                   <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                    needed
+                    {request.component}
                   </span>
                 </div>
               </div>
@@ -148,20 +159,18 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
             )}
           </div>
 
-          {/* Post Acceptance Screen (Section 3) */}
-          {isAcceptedByCurrentDonor ? (
+          {isAcceptedByCurrentDonor && hospital ? (
             <div className="space-y-4 animate-in fade-in">
               <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200">
                 <div className="flex items-center gap-2 font-bold text-sm">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>✅ You accepted this request.</span>
+                  <span>You accepted this request.</span>
                 </div>
                 <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-1">
-                  The hospital blood bank and patient attendant have been notified. Please report to the transfusion counter.
+                  The hospital and requester have been notified. Your phone number is now visible to the requester for coordination.
                 </p>
               </div>
 
-              {/* Hospital Contact Info */}
               <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -180,7 +189,7 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
                     className="py-3 px-3 bg-white dark:bg-slate-700 hover:bg-slate-100 text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-600 font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs"
                   >
                     <Phone className="w-4 h-4 text-red-600" />
-                    <span>[ 📞 CALL ]</span>
+                    <span>CALL CENTER</span>
                   </a>
                   <a
                     href={`https://maps.google.com/?q=${hospital.latitude},${hospital.longitude}`}
@@ -190,29 +199,28 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
                     className="py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20"
                   >
                     <Navigation className="w-4 h-4" />
-                    <span>[ 🗺️ DIRECTIONS ]</span>
+                    <span>DIRECTIONS</span>
                   </a>
                 </div>
               </div>
-
-              {/* Privacy protection notice */}
-              <div className="flex items-start gap-2 p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-[11px] text-slate-500">
-                <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
-                <span>
-                  <strong>Privacy Protected:</strong> Your personal phone number remains private and is never shown publicly.
-                </span>
-              </div>
             </div>
           ) : (
-            /* Action Buttons: Accept / Decline */
             <div className="space-y-2.5">
+              <div className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-[11px] text-slate-500">
+                <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
+                <span>
+                  Your phone number remains hidden until you tap Accept.
+                </span>
+              </div>
+
               <button
                 id="donor-accept-request-btn"
+                disabled={isAccepting}
                 onClick={handleAccept}
-                className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black rounded-2xl text-sm shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition"
+                className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black rounded-2xl text-sm shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition disabled:opacity-50"
               >
                 <CheckCircle2 className="w-5 h-5" />
-                <span>[ ACCEPT REQUEST ]</span>
+                <span>{isAccepting ? 'ACCEPTING...' : 'ACCEPT REQUEST'}</span>
               </button>
 
               <button
@@ -220,7 +228,7 @@ export const DonorRequestDetailModal: React.FC<DonorRequestDetailModalProps> = (
                 onClick={handleDecline}
                 className="w-full py-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold rounded-2xl text-xs transition"
               >
-                [ DECLINE ]
+                DECLINE
               </button>
             </div>
           )}

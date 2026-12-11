@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { useBloodConnect } from '../context/BloodConnectContext';
-import { Bell, X, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, Bell, CheckCircle2, X } from 'lucide-react';
 
 export const NotificationToast: React.FC = () => {
   const { activeToast, dismissToast } = useBloodConnect();
@@ -22,7 +22,13 @@ export const NotificationToast: React.FC = () => {
       id="notification-toast-container"
       className="fixed top-20 right-4 z-50 max-w-md w-full sm:w-96 shadow-2xl rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden animate-in fade-in slide-in-from-top-4 duration-300"
     >
-      <div className={`p-4 flex items-start gap-3 ${isEmergency ? 'bg-red-50 dark:bg-red-950/40 border-l-4 border-l-red-600' : 'bg-slate-50 dark:bg-slate-800/60 border-l-4 border-l-emerald-600'}`}>
+      <div
+        className={`p-4 flex items-start gap-3 ${
+          isEmergency
+            ? 'bg-red-50 dark:bg-red-950/40 border-l-4 border-l-red-600'
+            : 'bg-slate-50 dark:bg-slate-800/60 border-l-4 border-l-emerald-600'
+        }`}
+      >
         <div className="shrink-0 mt-0.5">
           {isEmergency ? (
             <div className="w-8 h-8 rounded-full bg-red-100 dark:bg-red-900/60 flex items-center justify-center text-red-600 dark:text-red-400 animate-pulse">
@@ -39,7 +45,7 @@ export const NotificationToast: React.FC = () => {
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <Bell className="w-3.5 h-3.5 text-red-600" />
-              {activeToast.targetRole.toUpperCase()} ALERT (FCM)
+              {activeToast.targetRole.toUpperCase()} REALTIME ALERT
             </span>
             <button
               id="close-toast-btn"

@@ -1,57 +1,75 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useBloodConnect } from '../../context/BloodConnectContext';
-import { BloodGroup, BloodComponent } from '../../types';
-import { X, Check, Droplet, Plus, Minus } from 'lucide-react';
+import { BloodComponent, BloodGroup } from '../../types';
+import { ALL_BLOOD_GROUPS } from '../../data/compatibility';
+import { Check, Droplet, Minus, Plus, X } from 'lucide-react';
 
 interface InventoryUpdateModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialBloodGroup?: BloodGroup;
-  initialUnits?: number;
+  initialComponent?: BloodComponent;
 }
 
 export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
   isOpen,
   onClose,
   initialBloodGroup = 'O+',
-  initialUnits = 15,
+  initialComponent = 'Red Blood Cells',
 }) => {
-  const { currentHospital, updateHospitalInventory, inventories } = useBloodConnect();
+  const { myHospital, updateHospitalInventory, inventories } = useBloodConnect();
 
   const [selectedGroup, setSelectedGroup] = useState<BloodGroup>(initialBloodGroup);
-  const [selectedComponent, setSelectedComponent] = useState<BloodComponent>('Red Blood Cells');
-  
-  // Find current units in inventory for this group
-  const existingItem = inventories.find(
-    (i) =>
-      i.hospitalId === currentHospital.id &&
-      i.bloodGroup === selectedGroup &&
-      i.component === selectedComponent
-  );
+  const [selectedComponent, setSelectedComponent] =
+    useState<BloodComponent>(initialComponent);
+  const [units, setUnits] = useState<number>(0);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const [units, setUnits] = useState<number>(existingItem ? existingItem.units : initialUnits);
+  useEffect(() => {
+    if (!isOpen || !myHospital) return;
+    setSelectedGroup(initialBloodGroup);
+    setSelectedComponent(initialComponent);
+    const existing = inventories.find(
+      (i) =>
+        i.hospitalId === myHospital.id &&
+        i.bloodGroup === initialBloodGroup &&
+        i.component === initialComponent
+    );
+    setUnits(existing ? existing.units : 0);
+    setError(null);
+  }, [isOpen, initialBloodGroup, initialComponent, myHospital?.id]);
 
-  // Sync when selected group changes
-  const handleGroupSelect = (group: BloodGroup) => {
-    setSelectedGroup(group);
+  if (!isOpen || !myHospital) return null;
+
+  const syncUnitsFor = (group: BloodGroup, component: BloodComponent) => {
     const item = inventories.find(
       (i) =>
-        i.hospitalId === currentHospital.id &&
+        i.hospitalId === myHospital.id &&
         i.bloodGroup === group &&
-        i.component === selectedComponent
+        i.component === component
     );
     setUnits(item ? item.units : 0);
   };
 
-  if (!isOpen) return null;
-
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateHospitalInventory(currentHospital.id, selectedGroup, units, selectedComponent);
-    onClose();
+    setError(null);
+    setSaving(true);
+    try {
+      await updateHospitalInventory(
+        myHospital.id,
+        selectedGroup,
+        units,
+        selectedComponent
+      );
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update inventory');
+    } finally {
+      setSaving(false);
+    }
   };
-
-  const bloodGroups: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
@@ -64,7 +82,7 @@ export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
             <Droplet className="w-5 h-5 fill-current" />
             <div>
               <h3 className="text-base font-bold">Update Blood Inventory</h3>
-              <p className="text-xs text-purple-200">{currentHospital.name}</p>
+              <p className="text-xs text-purple-200">{myHospital.name}</p>
             </div>
           </div>
           <button
@@ -76,16 +94,41 @@ export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
         </div>
 
         <form onSubmit={handleSave} className="p-6 space-y-5">
-          {/* Step 1: Select Blood Group (O+ -> 15 -> Update -> Save) */}
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Component
+            </label>
+            <select
+              value={selectedComponent}
+              onChange={(e) => {
+                const nextComp = e.target.value as BloodComponent;
+                setSelectedComponent(nextComp);
+                syncUnitsFor(selectedGroup, nextComp);
+              }}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+            >
+              <option value="Red Blood Cells">Red Blood Cells</option>
+              <option value="Whole Blood">Whole Blood</option>
+              <option value="Platelets">Platelets</option>
+              <option value="Plasma">Plasma</option>
+            </select>
+          </div>
+
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-              1. Tap Blood Group
+              Tap Blood Group
             </label>
             <div className="grid grid-cols-4 gap-2">
-              {bloodGroups.map((g) => {
+              {ALL_BLOOD_GROUPS.map((g) => {
                 const item = inventories.find(
                   (i) =>
-                    i.hospitalId === currentHospital.id &&
+                    i.hospitalId === myHospital.id &&
                     i.bloodGroup === g &&
                     i.component === selectedComponent
                 );
@@ -96,7 +139,10 @@ export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
                     key={g}
                     id={`inv-modal-group-btn-${g.replace('+', 'pos').replace('-', 'neg')}`}
                     type="button"
-                    onClick={() => handleGroupSelect(g)}
+                    onClick={() => {
+                      setSelectedGroup(g);
+                      syncUnitsFor(g, selectedComponent);
+                    }}
                     className={`py-2 px-1 rounded-xl text-center font-bold text-xs transition border flex flex-col items-center gap-0.5 ${
                       selectedGroup === g
                         ? 'bg-purple-600 text-white border-purple-600 shadow-sm ring-2 ring-purple-600 ring-offset-2 dark:ring-offset-slate-900'
@@ -117,10 +163,9 @@ export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
             </div>
           </div>
 
-          {/* Step 2: Set Units Count */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-              2. Available Units for {selectedGroup}
+              Available Units for {selectedGroup} ({selectedComponent})
             </label>
             <div className="flex items-center justify-center gap-3">
               <button
@@ -136,9 +181,11 @@ export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
                   id="inv-modal-units-input"
                   type="number"
                   min={0}
-                  max={100}
+                  max={500}
                   value={units}
-                  onChange={(e) => setUnits(Math.max(0, parseInt(e.target.value) || 0))}
+                  onChange={(e) =>
+                    setUnits(Math.max(0, parseInt(e.target.value, 10) || 0))
+                  }
                   className="w-full text-center text-3xl font-black font-mono bg-transparent text-slate-900 dark:text-white outline-none"
                 />
               </div>
@@ -152,7 +199,6 @@ export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
               </button>
             </div>
 
-            {/* Quick Increment Buttons */}
             <div className="flex justify-center gap-2 mt-3">
               {[0, 1, 5, 10, 15, 20].map((quickVal) => (
                 <button
@@ -171,20 +217,15 @@ export const InventoryUpdateModal: React.FC<InventoryUpdateModalProps> = ({
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-400 text-center">
-            Every inventory update is timestamped and updates public search results in real-time.
-          </p>
-
-          <div className="pt-2">
-            <button
-              id="save-inventory-btn"
-              type="submit"
-              className="w-full py-3.5 bg-purple-600 hover:bg-purple-700 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md shadow-purple-600/25 flex items-center justify-center gap-2 transition"
-            >
-              <Check className="w-4 h-4" />
-              <span>[ SAVE INVENTORY ]</span>
-            </button>
-          </div>
+          <button
+            id="save-inventory-btn"
+            type="submit"
+            disabled={saving}
+            className="w-full py-3.5 bg-purple-600 hover:bg-purple-700 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md shadow-purple-600/25 flex items-center justify-center gap-2 transition disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" />
+            <span>{saving ? 'SAVING...' : 'SAVE INVENTORY'}</span>
+          </button>
         </form>
       </div>
     </div>

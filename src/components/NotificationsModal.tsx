@@ -1,6 +1,6 @@
 import React from 'react';
 import { useBloodConnect } from '../context/BloodConnectContext';
-import { Bell, X, CheckCheck, Clock } from 'lucide-react';
+import { Bell, CheckCheck, Clock, X } from 'lucide-react';
 import { formatRelativeTime } from '../data/compatibility';
 
 interface NotificationsModalProps {
@@ -9,13 +9,15 @@ interface NotificationsModalProps {
 }
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, onClose }) => {
-  const { notifications, currentRole } = useBloodConnect();
+  const {
+    session,
+    notifications,
+    currentRole,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useBloodConnect();
 
   if (!isOpen) return null;
-
-  const roleNotifications = notifications.filter(
-    (n) => n.targetRole === currentRole || n.targetRole === 'patient'
-  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
@@ -30,24 +32,39 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Push Notifications
+                Realtime Notifications
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Simulated Firebase Cloud Messaging (FCM) live stream
+                Supabase Realtime live updates for your account
               </p>
             </div>
           </div>
-          <button
-            id="close-notifications-modal"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {notifications.some((n) => !n.read) && (
+              <button
+                type="button"
+                onClick={() => markAllNotificationsRead()}
+                className="text-[11px] font-bold text-red-600 hover:underline"
+              >
+                Mark all read
+              </button>
+            )}
+            <button
+              id="close-notifications-modal"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        <div className="p-4 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 space-y-3">
-          {notifications.length === 0 ? (
+        <div className="p-4 overflow-y-auto space-y-2.5">
+          {!session ? (
+            <div className="text-center py-8 text-slate-400 text-xs">
+              Sign in with Email OTP to receive real-time request and donor alerts.
+            </div>
+          ) : notifications.length === 0 ? (
             <div className="text-center py-8 text-slate-400">
               <Bell className="w-8 h-8 mx-auto mb-2 opacity-40" />
               <p className="text-sm">No notifications yet.</p>
@@ -61,13 +78,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                 <div
                   key={notif.id}
                   id={`notification-item-${notif.id}`}
-                  className={`pt-3 first:pt-0 p-3 rounded-xl transition-colors ${
-                    isForActiveRole
-                      ? isEmergency
-                        ? 'bg-red-50/80 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50'
-                        : 'bg-slate-50 dark:bg-slate-800/40'
-                      : 'opacity-70 hover:opacity-100'
-                  }`}
+                  onClick={() => !notif.read && markNotificationRead(notif.id)}
+                  className={`p-3 rounded-xl transition-colors cursor-pointer border ${
+                    notif.read
+                      ? 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 opacity-75'
+                      : isEmergency
+                      ? 'bg-red-50/80 dark:bg-red-950/30 border-red-200 dark:border-red-900/50'
+                      : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+                  } ${isForActiveRole ? '' : 'opacity-80'}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -86,6 +104,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                         <span className="text-[10px] font-bold px-1.5 py-0.5 bg-red-600 text-white rounded-full uppercase">
                           Urgent
                         </span>
+                      )}
+                      {!notif.read && (
+                        <span className="w-2 h-2 rounded-full bg-red-600" />
                       )}
                     </div>
                     <span className="text-[11px] text-slate-400 flex items-center gap-1 shrink-0">
@@ -107,7 +128,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
 
         <div className="p-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between text-xs text-slate-500">
           <span className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
-            <CheckCheck className="w-3.5 h-3.5 text-emerald-600" /> Real-time instant synchronization
+            <CheckCheck className="w-3.5 h-3.5 text-emerald-600" /> Supabase Realtime Active
           </span>
           <button
             id="modal-dismiss-btn"

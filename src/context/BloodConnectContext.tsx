@@ -1,553 +1,943 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
-  BloodGroup,
+  AcceptedDonorContact,
   BloodComponent,
-  UserRole,
+  BloodGroup,
+  BloodRequest,
+  DonorProfile,
+  DonorSex,
   Hospital,
   InventoryItem,
-  DonorProfile,
-  BloodRequest,
   NotificationItem,
-  UrgencyLevel
+  PublicDonorPin,
+  UrgencyLevel,
+  User,
+  UserRole,
 } from '../types';
 import {
-  INITIAL_HOSPITALS,
-  INITIAL_INVENTORIES,
-  INITIAL_DONORS,
-  INITIAL_REQUESTS,
-  INITIAL_NOTIFICATIONS
-} from '../data/initialData';
-import { isDonorCompatible, isDonorEligible } from '../data/compatibility';
+  calculateDistanceKm,
+  isValidDonorAge,
+  isValidPhone,
+} from '../data/compatibility';
+import { AREA_PRESETS } from '../data/locations';
+
+export interface SearchLocationState {
+  label: string;
+  latitude: number;
+  longitude: number;
+}
 
 interface BloodConnectContextType {
+  isConfigured: boolean;
+  authLoading: boolean;
+  loadingData: boolean;
+  dataError: string | null;
+  session: Session | null;
+  authUser: User | null;
   currentRole: UserRole;
   setCurrentRole: (role: UserRole) => void;
-  
-  // Auth states
-  patientPhone: string | null;
-  patientName: string;
-  isPatientLoggedIn: boolean;
-  loginPatient: (phone: string, name: string) => void;
-  logoutPatient: () => void;
 
-  currentDonor: DonorProfile;
-  isDonorLoggedIn: boolean;
-  loginDonor: (phone: string, name: string, bloodGroup: BloodGroup) => void;
-  toggleDonorAvailability: (available: boolean) => void;
-  logoutDonor: () => void;
+  // Auth actions (Supabase Email OTP)
+  sendEmailOtp: (email: string, metadata?: { name?: string; phone?: string; role?: UserRole }) => Promise<void>;
+  verifyEmailOtp: (email: string, token: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  updateUserProfile: (updates: { name?: string; phone?: string; role?: UserRole }) => Promise<void>;
 
-  currentHospital: Hospital;
-  isHospitalLoggedIn: boolean;
-  loginHospital: (hospitalId: string) => void;
-  logoutHospital: () => void;
+  // Search & Map state
+  searchCoords: SearchLocationState;
+  setSearchCoords: (coords: SearchLocationState) => void;
+  radiusKm: 5 | 10 | 25;
+  setRadiusKm: (r: 5 | 10 | 25) => void;
 
-  // Real-time collections
+  // Data collections
   hospitals: Hospital[];
   inventories: InventoryItem[];
-  donors: DonorProfile[];
+  publicDonorPins: PublicDonorPin[];
   requests: BloodRequest[];
   notifications: NotificationItem[];
-  
-  // Active transient notification toast
+
+  // Donor self-profile
+  donorProfile: DonorProfile | null;
+  upsertDonorProfile: (input: {
+    name: string;
+    phone: string;
+    bloodGroup: BloodGroup;
+    sex: DonorSex;
+    age: number;
+    location: string;
+    latitude: number;
+    longitude: number;
+    lastDonationDate: string;
+    consentGiven: boolean;
+    available: boolean;
+  }) => Promise<void>;
+  toggleDonorAvailability: (available: boolean) => Promise<void>;
+  dismissedRequestIds: string[];
+
+  // Hospital self-profile (requires manual verified=true in Supabase)
+  myHospital: Hospital | null;
+  registerHospitalProfile: (input: {
+    name: string;
+    address: string;
+    city: string;
+    phone: string;
+    latitude: number;
+    longitude: number;
+  }) => Promise<void>;
+
+  // Transient notification toast
   activeToast: NotificationItem | null;
   dismissToast: () => void;
 
-  // Actions
-  updateHospitalInventory: (hospitalId: string, bloodGroup: BloodGroup, units: number, component?: BloodComponent) => void;
+  // Mutations via Supabase / RPCs
+  refreshData: () => Promise<void>;
+  updateHospitalInventory: (
+    hospitalId: string,
+    bloodGroup: BloodGroup,
+    units: number,
+    component?: BloodComponent
+  ) => Promise<void>;
   createEmergencyRequest: (params: {
     bloodGroup: BloodGroup;
     units: number;
     hospitalId: string;
-    hospitalName: string;
     urgency: UrgencyLevel;
     patientName: string;
     patientPhone: string;
     requiredByTime: string;
     location: string;
+    latitude?: number;
+    longitude?: number;
     component: BloodComponent;
     notes?: string;
-  }) => BloodRequest;
-  
-  acceptRequestAsDonor: (requestId: string) => void;
+  }) => Promise<BloodRequest>;
+  acceptRequestAsDonor: (requestId: string) => Promise<void>;
   declineRequestAsDonor: (requestId: string) => void;
-  confirmRequestAsHospital: (requestId: string) => void;
-  fulfillRequest: (requestId: string) => void;
-  cancelRequest: (requestId: string) => void;
-  resetAllData: () => void;
+  confirmRequestAsHospital: (requestId: string) => Promise<void>;
+  fulfillRequest: (requestId: string) => Promise<void>;
+  cancelRequest: (requestId: string) => Promise<void>;
+  getAcceptedDonorContact: (requestId: string) => Promise<AcceptedDonorContact | null>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
 
-  // Helpers
+  // Tracking helper
   activeTrackingRequestId: string | null;
   setActiveTrackingRequestId: (id: string | null) => void;
+
+  // Auth modal trigger
+  isAuthModalOpen: boolean;
+  setIsAuthModalOpen: (open: boolean) => void;
 }
 
 const BloodConnectContext = createContext<BloodConnectContextType | undefined>(undefined);
 
-const STORAGE_KEYS = {
-  INVENTORIES: 'bloodconnect_inventories_v1',
-  DONORS: 'bloodconnect_donors_v1',
-  REQUESTS: 'bloodconnect_requests_v1',
-  NOTIFICATIONS: 'bloodconnect_notifications_v1',
-  ACTIVE_REQUEST_ID: 'bloodconnect_active_req_id_v1',
-  ROLE: 'bloodconnect_role_v1',
-  PATIENT_AUTH: 'bloodconnect_patient_auth_v1',
-};
+function mapHospitalRow(row: Record<string, unknown>, coords: SearchLocationState): Hospital {
+  const lat = Number(row.latitude);
+  const lon = Number(row.longitude);
+  return {
+    id: String(row.id),
+    userId: row.user_id ? String(row.user_id) : null,
+    name: String(row.name),
+    address: String(row.address),
+    city: String(row.city),
+    phone: String(row.phone),
+    latitude: lat,
+    longitude: lon,
+    verified: Boolean(row.verified),
+    distanceKm: calculateDistanceKm(coords.latitude, coords.longitude, lat, lon),
+  };
+}
+
+function mapInventoryRow(row: Record<string, unknown>): InventoryItem {
+  return {
+    id: String(row.id),
+    hospitalId: String(row.hospital_id),
+    bloodGroup: row.blood_group as BloodGroup,
+    component: row.component as BloodComponent,
+    units: Number(row.units),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function mapPublicDonorRow(row: Record<string, unknown>): PublicDonorPin {
+  return {
+    userId: String(row.user_id),
+    firstName: String(row.first_name),
+    bloodGroup: row.blood_group as BloodGroup,
+    sex: (row.sex as DonorSex) || 'male',
+    approxArea: String(row.approx_area),
+    approxLatitude: Number(row.approx_latitude),
+    approxLongitude: Number(row.approx_longitude),
+    lastDonationDate: row.last_donation_date ? String(row.last_donation_date) : null,
+    totalDonations: Number(row.total_donations ?? 0),
+    available: Boolean(row.available),
+    verified: Boolean(row.verified),
+    eligible: Boolean(row.eligible),
+    distanceKm: Number(row.distance_km ?? 0),
+  };
+}
+
+function mapDonorProfileRow(row: Record<string, unknown>): DonorProfile {
+  return {
+    userId: String(row.user_id),
+    name: String(row.name),
+    phone: String(row.phone),
+    bloodGroup: row.blood_group as BloodGroup,
+    sex: (row.sex as DonorSex) || 'male',
+    age: Number(row.age ?? 25),
+    available: Boolean(row.available),
+    location: String(row.location),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+    approxLatitude: Number(row.approx_latitude),
+    approxLongitude: Number(row.approx_longitude),
+    lastDonationDate: row.last_donation_date ? String(row.last_donation_date) : '',
+    totalDonations: Number(row.total_donations ?? 0),
+    consentGiven: Boolean(row.consent_given),
+    verified: Boolean(row.verified),
+  };
+}
+
+function mapRequestRow(row: Record<string, unknown>): BloodRequest {
+  return {
+    id: String(row.id),
+    requestIdDisplay: String(row.request_id_display),
+    patientId: String(row.patient_id),
+    patientName: String(row.patient_name),
+    patientPhone: String(row.patient_phone),
+    hospitalId: String(row.hospital_id),
+    hospitalName: String(row.hospital_name),
+    bloodGroup: row.blood_group as BloodGroup,
+    component: row.component as BloodComponent,
+    units: Number(row.units),
+    urgency: row.urgency as UrgencyLevel,
+    status: row.status as BloodRequest['status'],
+    location: String(row.location),
+    latitude: row.latitude != null ? Number(row.latitude) : null,
+    longitude: row.longitude != null ? Number(row.longitude) : null,
+    distanceKm: Number(row.distance_km ?? 0),
+    requiredByTime: String(row.required_by_time),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    matchedDonorId: row.matched_donor_id ? String(row.matched_donor_id) : null,
+    matchedDonorName: row.matched_donor_name ? String(row.matched_donor_name) : null,
+    donorAcceptedAt: row.donor_accepted_at ? String(row.donor_accepted_at) : null,
+    hospitalConfirmedAt: row.hospital_confirmed_at ? String(row.hospital_confirmed_at) : null,
+    notes: row.notes ? String(row.notes) : null,
+  };
+}
+
+function mapNotificationRow(row: Record<string, unknown>): NotificationItem {
+  return {
+    id: String(row.id),
+    targetRole: row.target_role as UserRole,
+    targetUserId: row.target_user_id ? String(row.target_user_id) : null,
+    title: String(row.title),
+    message: String(row.message),
+    timestamp: String(row.created_at),
+    read: Boolean(row.read),
+    requestId: row.request_id ? String(row.request_id) : null,
+    urgency: (row.urgency as 'normal' | 'emergency') || 'normal',
+  };
+}
 
 export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentRole, setCurrentRoleState] = useState<UserRole>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ROLE);
-    return (saved as UserRole) || 'patient';
-  });
+  const [session, setSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [currentRole, setCurrentRole] = useState<UserRole>('patient');
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
 
-  const [patientPhone, setPatientPhone] = useState<string | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PATIENT_AUTH);
-    return saved ? JSON.parse(saved).phone : '+91 98450 11223';
+  const [searchCoords, setSearchCoords] = useState<SearchLocationState>({
+    label: AREA_PRESETS[0].label,
+    latitude: AREA_PRESETS[0].latitude,
+    longitude: AREA_PRESETS[0].longitude,
   });
-  const [patientName, setPatientName] = useState<string>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PATIENT_AUTH);
-    return saved ? JSON.parse(saved).name : 'Priya Sharma';
-  });
-  const [isPatientLoggedIn, setIsPatientLoggedIn] = useState<boolean>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PATIENT_AUTH);
-    return saved ? true : true; // Default pre-logged for instant demo, with full login UI accessible
-  });
+  const [radiusKm, setRadiusKm] = useState<5 | 10 | 25>(10);
 
-  const [hospitals] = useState<Hospital[]>(INITIAL_HOSPITALS);
-  const [currentHospitalId, setCurrentHospitalId] = useState<string>('hosp-1');
+  const [rawHospitals, setRawHospitals] = useState<Record<string, unknown>[]>([]);
+  const [inventories, setInventories] = useState<InventoryItem[]>([]);
+  const [publicDonorPins, setPublicDonorPins] = useState<PublicDonorPin[]>([]);
+  const [donorProfile, setDonorProfile] = useState<DonorProfile | null>(null);
+  const [requests, setRequests] = useState<BloodRequest[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [dismissedRequestIds, setDismissedRequestIds] = useState<string[]>([]);
 
-  const [inventories, setInventories] = useState<InventoryItem[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.INVENTORIES);
-    return saved ? JSON.parse(saved) : INITIAL_INVENTORIES;
-  });
-
-  const [donors, setDonors] = useState<DonorProfile[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.DONORS);
-    return saved ? JSON.parse(saved) : INITIAL_DONORS;
-  });
-
-  const [requests, setRequests] = useState<BloodRequest[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.REQUESTS);
-    return saved ? JSON.parse(saved) : INITIAL_REQUESTS;
-  });
-
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-    return saved ? JSON.parse(saved) : INITIAL_NOTIFICATIONS;
-  });
-
-  const [activeTrackingRequestId, setActiveTrackingRequestId] = useState<string | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ACTIVE_REQUEST_ID);
-    return saved || 'req-bc1024';
-  });
-
+  const [loadingData, setLoadingData] = useState<boolean>(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [activeTrackingRequestId, setActiveTrackingRequestId] = useState<string | null>(null);
   const [activeToast, setActiveToast] = useState<NotificationItem | null>(null);
 
-  // Sync to localStorage
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ROLE, currentRole);
-  }, [currentRole]);
+  const lastRequestTimestampsRef = useRef<number[]>([]);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.INVENTORIES, JSON.stringify(inventories));
-  }, [inventories]);
+  const pushToast = useCallback(
+    (toast: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => {
+      setActiveToast({
+        ...toast,
+        id: `toast-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        read: false,
+      });
+    },
+    []
+  );
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.DONORS, JSON.stringify(donors));
-  }, [donors]);
+  const dismissToast = useCallback(() => {
+    setActiveToast(null);
+  }, []);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
-  }, [requests]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
-  }, [notifications]);
-
-  useEffect(() => {
-    if (activeTrackingRequestId) {
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_REQUEST_ID, activeTrackingRequestId);
+  // Load user row from public.users
+  const loadAuthUserProfile = useCallback(async (activeSession: Session | null) => {
+    if (!supabase || !activeSession?.user) {
+      setAuthUser(null);
+      setDonorProfile(null);
+      return;
     }
-  }, [activeTrackingRequestId]);
 
-  const setCurrentRole = (role: UserRole) => {
-    setCurrentRoleState(role);
-  };
+    const uid = activeSession.user.id;
+    const { data: userRow } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', uid)
+      .maybeSingle();
 
-  const loginPatient = (phone: string, name: string) => {
-    setPatientPhone(phone);
-    setPatientName(name);
-    setIsPatientLoggedIn(true);
-    localStorage.setItem(STORAGE_KEYS.PATIENT_AUTH, JSON.stringify({ phone, name }));
-  };
+    if (userRow) {
+      const mapped: User = {
+        id: String(userRow.id),
+        email: String(userRow.email || activeSession.user.email || ''),
+        name: String(userRow.name || ''),
+        phone: String(userRow.phone || ''),
+        role: (userRow.role as UserRole) || 'patient',
+        verified: Boolean(userRow.verified),
+        avatarUrl: userRow.avatar_url ? String(userRow.avatar_url) : undefined,
+      };
+      setAuthUser(mapped);
+    } else {
+      // Create public.users row if trigger hadn't run yet
+      const fallbackName =
+        (activeSession.user.user_metadata?.name as string | undefined) ||
+        activeSession.user.email?.split('@')[0] ||
+        'User';
+      const fallbackRole =
+        (activeSession.user.user_metadata?.role as UserRole | undefined) || 'patient';
+      const { data: inserted } = await supabase
+        .from('users')
+        .upsert({
+          id: uid,
+          email: activeSession.user.email,
+          name: fallbackName,
+          phone: (activeSession.user.user_metadata?.phone as string | undefined) || '',
+          role: fallbackRole,
+          verified: true,
+        })
+        .select('*')
+        .single();
 
-  const logoutPatient = () => {
-    setPatientPhone(null);
-    setPatientName('');
-    setIsPatientLoggedIn(false);
-    localStorage.removeItem(STORAGE_KEYS.PATIENT_AUTH);
-  };
-
-  const currentDonor = donors.find((d) => d.name.toLowerCase().includes('rahul')) || donors[0];
-
-  const loginDonor = (phone: string, name: string, bloodGroup: BloodGroup) => {
-    setDonors((prev) => {
-      const idx = prev.findIndex((d) => d.phone === phone || d.name === name);
-      if (idx >= 0) {
-        return prev.map((d, i) => (i === idx ? { ...d, bloodGroup, available: true } : d));
+      if (inserted) {
+        setAuthUser({
+          id: String(inserted.id),
+          email: String(inserted.email || ''),
+          name: String(inserted.name || ''),
+          phone: String(inserted.phone || ''),
+          role: (inserted.role as UserRole) || 'patient',
+          verified: Boolean(inserted.verified),
+        });
       }
-      return [
-        ...prev,
+    }
+
+    // Load donor self-profile if any
+    const { data: donorRow } = await supabase
+      .from('donor_profiles')
+      .select('*')
+      .eq('user_id', uid)
+      .maybeSingle();
+
+    setDonorProfile(donorRow ? mapDonorProfileRow(donorRow) : null);
+  }, []);
+
+  // Initialize Supabase Auth listener
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setSession(data.session);
+      loadAuthUserProfile(data.session).finally(() => {
+        if (mounted) setAuthLoading(false);
+      });
+    });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      loadAuthUserProfile(nextSession);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.subscription.unsubscribe();
+    };
+  }, [loadAuthUserProfile]);
+
+  // Fetch public & authenticated data from Supabase
+  const refreshData = useCallback(async () => {
+    if (!supabase) return;
+    setLoadingData(true);
+    setDataError(null);
+
+    try {
+      const [hospitalsRes, inventoryRes, donorsRpcRes] = await Promise.all([
+        supabase.from('hospitals').select('*').order('name', { ascending: true }),
+        supabase.from('inventory').select('*'),
+        supabase.rpc('get_public_donor_pins', {
+          p_lat: searchCoords.latitude,
+          p_lon: searchCoords.longitude,
+          p_radius_km: radiusKm,
+        }),
+      ]);
+
+      if (hospitalsRes.error) throw hospitalsRes.error;
+      if (inventoryRes.error) throw inventoryRes.error;
+      if (donorsRpcRes.error) throw donorsRpcRes.error;
+
+      setRawHospitals(hospitalsRes.data || []);
+      setInventories((inventoryRes.data || []).map(mapInventoryRow));
+      setPublicDonorPins((donorsRpcRes.data || []).map(mapPublicDonorRow));
+
+      if (session?.user) {
+        const [reqRes, notifRes] = await Promise.all([
+          supabase
+            .from('blood_requests')
+            .select('*')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('notifications')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(50),
+        ]);
+
+        if (reqRes.error) throw reqRes.error;
+        if (notifRes.error) throw notifRes.error;
+
+        const mappedReqs = (reqRes.data || []).map(mapRequestRow);
+        setRequests(mappedReqs);
+        setNotifications((notifRes.data || []).map(mapNotificationRow));
+        setActiveTrackingRequestId((prev) => prev || mappedReqs[0]?.id || null);
+      } else {
+        setRequests([]);
+        setNotifications([]);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load data from Supabase';
+      setDataError(message);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [radiusKm, searchCoords.latitude, searchCoords.longitude, session?.user]);
+
+  useEffect(() => {
+    refreshData();
+  }, [refreshData]);
+
+  // Real-time Supabase subscriptions
+  useEffect(() => {
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('bloodconnect-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'inventory' },
+        () => {
+          refreshData();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hospitals' },
+        () => {
+          refreshData();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'blood_requests' },
+        () => {
+          if (session?.user) refreshData();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications' },
+        (payload) => {
+          if (!session?.user) return;
+          const row = payload.new as Record<string, unknown>;
+          const mapped = mapNotificationRow(row);
+          if (!mapped.targetUserId || mapped.targetUserId === session.user.id) {
+            setNotifications((prev) => {
+              if (prev.some((n) => n.id === mapped.id)) return prev;
+              return [mapped, ...prev];
+            });
+            setActiveToast(mapped);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase?.removeChannel(channel);
+    };
+  }, [refreshData, session?.user]);
+
+  const hospitals = useMemo(() => {
+    return rawHospitals
+      .map((row) => mapHospitalRow(row, searchCoords))
+      .sort((a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0));
+  }, [rawHospitals, searchCoords]);
+
+  const myHospital = useMemo(() => {
+    if (!session?.user) return null;
+    return hospitals.find((h) => h.userId === session.user.id) || null;
+  }, [hospitals, session?.user]);
+
+  // Auth Actions
+  const sendEmailOtp = async (
+    email: string,
+    metadata?: { name?: string; phone?: string; role?: UserRole }
+  ) => {
+    if (!supabase) throw new Error('Supabase is not configured');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Please enter a valid email address');
+    }
+
+    const { error } = await supabase.auth.signInWithOtp({
+      email: cleanEmail,
+      options: {
+        shouldCreateUser: true,
+        data: metadata,
+      },
+    });
+    if (error) throw error;
+  };
+
+  const verifyEmailOtp = async (email: string, token: string) => {
+    if (!supabase) throw new Error('Supabase is not configured');
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = token.trim();
+    if (!cleanToken) throw new Error('Enter the verification code from your email');
+
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'email',
+    });
+    if (error) throw error;
+    if (data.session) {
+      setSession(data.session);
+      await loadAuthUserProfile(data.session);
+    }
+  };
+
+  const signOut = async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setSession(null);
+    setAuthUser(null);
+    setDonorProfile(null);
+    setRequests([]);
+    setNotifications([]);
+  };
+
+  const updateUserProfile = async (updates: {
+    name?: string;
+    phone?: string;
+    role?: UserRole;
+  }) => {
+    if (!supabase || !session?.user) throw new Error('Sign in required');
+    const { data, error } = await supabase
+      .from('users')
+      .update({
+        ...updates,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', session.user.id)
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    if (data) {
+      setAuthUser({
+        id: String(data.id),
+        email: String(data.email || ''),
+        name: String(data.name || ''),
+        phone: String(data.phone || ''),
+        role: (data.role as UserRole) || 'patient',
+        verified: Boolean(data.verified),
+      });
+    }
+  };
+
+  const upsertDonorProfile = async (input: {
+    name: string;
+    phone: string;
+    bloodGroup: BloodGroup;
+    sex: DonorSex;
+    age: number;
+    location: string;
+    latitude: number;
+    longitude: number;
+    lastDonationDate: string;
+    consentGiven: boolean;
+    available: boolean;
+  }) => {
+    if (!supabase || !session?.user) throw new Error('Please sign in with Email OTP first');
+    if (!input.name.trim()) throw new Error('Full name is required');
+    if (!isValidPhone(input.phone)) throw new Error('Enter a valid 10-digit phone number');
+    if (!isValidDonorAge(input.age)) throw new Error('Donor age must be between 18 and 65');
+    if (!input.consentGiven) throw new Error('Donor consent is required');
+    if (!input.location.trim()) throw new Error('Approximate area is required');
+
+    await updateUserProfile({ name: input.name.trim(), phone: input.phone.trim(), role: 'donor' });
+
+    const { data, error } = await supabase
+      .from('donor_profiles')
+      .upsert(
         {
-          userId: `user-donor-${Date.now()}`,
-          name,
-          phone,
-          bloodGroup,
-          available: true,
-          location: 'Puttur',
-          distanceKm: 2.0,
-          lastDonationDate: '2026-05-01',
-          totalDonations: 1,
+          user_id: session.user.id,
+          name: input.name.trim(),
+          phone: input.phone.trim(),
+          blood_group: input.bloodGroup,
+          sex: input.sex,
+          age: input.age,
+          location: input.location.trim(),
+          latitude: input.latitude,
+          longitude: input.longitude,
+          last_donation_date: input.lastDonationDate || null,
+          consent_given: input.consentGiven,
+          available: input.available,
           verified: true,
         },
-      ];
+        { onConflict: 'user_id' }
+      )
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    if (data) setDonorProfile(mapDonorProfileRow(data));
+    await refreshData();
+    pushToast({
+      targetRole: 'donor',
+      title: 'Donor Profile Saved',
+      message: `Your ${input.bloodGroup} donor profile is live with server-side area privacy protection.`,
+      urgency: 'normal',
     });
   };
 
-  const toggleDonorAvailability = (available: boolean) => {
-    setDonors((prev) =>
-      prev.map((d) => (d.userId === currentDonor.userId ? { ...d, available } : d))
-    );
+  const toggleDonorAvailability = async (available: boolean) => {
+    if (!supabase || !session?.user || !donorProfile) {
+      throw new Error('Complete your donor profile first');
+    }
+    const { data, error } = await supabase
+      .from('donor_profiles')
+      .update({ available })
+      .eq('user_id', session.user.id)
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    if (data) setDonorProfile(mapDonorProfileRow(data));
+    await refreshData();
   };
 
-  const logoutDonor = () => {
-    // Demo can reset donor availability to off if logged out
-    toggleDonorAvailability(false);
+  const registerHospitalProfile = async (input: {
+    name: string;
+    address: string;
+    city: string;
+    phone: string;
+    latitude: number;
+    longitude: number;
+  }) => {
+    if (!supabase || !session?.user) throw new Error('Please sign in first');
+    if (!input.name.trim() || !input.address.trim() || !input.city.trim()) {
+      throw new Error('Hospital name, address, and city are required');
+    }
+    if (!isValidPhone(input.phone)) throw new Error('Enter a valid hospital hotline number');
+
+    await updateUserProfile({ name: input.name.trim(), phone: input.phone.trim(), role: 'hospital' });
+
+    const { error } = await supabase.from('hospitals').insert({
+      user_id: session.user.id,
+      name: input.name.trim(),
+      address: input.address.trim(),
+      city: input.city.trim(),
+      phone: input.phone.trim(),
+      latitude: input.latitude,
+      longitude: input.longitude,
+      verified: false, // Must be manually verified in Supabase!
+    });
+
+    if (error) throw error;
+    await refreshData();
+    pushToast({
+      targetRole: 'hospital',
+      title: 'Hospital Registered (Pending Verification)',
+      message: 'An administrator must manually verify your hospital in Supabase before stock updates are enabled.',
+      urgency: 'normal',
+    });
   };
 
-  const currentHospital = hospitals.find((h) => h.id === currentHospitalId) || hospitals[0];
-
-  const loginHospital = (hospitalId: string) => {
-    setCurrentHospitalId(hospitalId);
-  };
-
-  const logoutHospital = () => {
-    // Keep City Hospital as active
-  };
-
-  const triggerNotification = (notif: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => {
-    const fullNotif: NotificationItem = {
-      ...notif,
-      id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      timestamp: new Date().toISOString(),
-      read: false,
-    };
-    setNotifications((prev) => [fullNotif, ...prev]);
-    setActiveToast(fullNotif);
-  };
-
-  const dismissToast = () => {
-    setActiveToast(null);
-  };
-
-  /**
-   * Hospital updates inventory:
-   * e.g. O+ = 5 -> 3
-   * Database updates immediately.
-   */
-  const updateHospitalInventory = (
+  const updateHospitalInventory = async (
     hospitalId: string,
     bloodGroup: BloodGroup,
     newUnits: number,
     component: BloodComponent = 'Red Blood Cells'
   ) => {
-    const nowIso = new Date().toISOString();
-    setInventories((prev) => {
-      const existing = prev.find(
-        (item) => item.hospitalId === hospitalId && item.bloodGroup === bloodGroup && item.component === component
-      );
-      if (existing) {
-        return prev.map((item) =>
-          item.id === existing.id
-            ? { ...item, units: Math.max(0, newUnits), updatedAt: nowIso }
-            : item
-        );
-      } else {
-        const newItem: InventoryItem = {
-          id: `inv-${Date.now()}`,
-          hospitalId,
-          bloodGroup,
-          component,
-          units: Math.max(0, newUnits),
-          updatedAt: nowIso,
-        };
-        return [...prev, newItem];
-      }
-    });
+    if (!supabase || !session?.user) throw new Error('Sign in required');
+    if (!myHospital || myHospital.id !== hospitalId || !myHospital.verified) {
+      throw new Error('Hospital must be manually verified in Supabase before managing stock');
+    }
 
-    // Notify patient searching/subscribed
-    triggerNotification({
-      targetRole: 'patient',
-      title: 'Inventory Updated in Real-Time',
-      message: `🟢 ${currentHospital.name} updated ${bloodGroup} (${component}): ${newUnits} units available now.`,
+    const safeUnits = Math.max(0, Math.min(500, Math.floor(newUnits)));
+    const { error } = await supabase.from('inventory').upsert(
+      {
+        hospital_id: hospitalId,
+        blood_group: bloodGroup,
+        component,
+        units: safeUnits,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'hospital_id,blood_group,component' }
+    );
+
+    if (error) throw error;
+    await refreshData();
+    pushToast({
+      targetRole: 'hospital',
+      title: 'Inventory Updated',
+      message: `${myHospital.name} updated ${bloodGroup} (${component}) to ${safeUnits} units.`,
       urgency: 'normal',
     });
   };
 
-  /**
-   * Create emergency blood request & execute matching logic
-   */
-  const createEmergencyRequest = (params: {
+  const createEmergencyRequest = async (params: {
     bloodGroup: BloodGroup;
     units: number;
     hospitalId: string;
-    hospitalName: string;
     urgency: UrgencyLevel;
     patientName: string;
     patientPhone: string;
     requiredByTime: string;
     location: string;
+    latitude?: number;
+    longitude?: number;
     component: BloodComponent;
     notes?: string;
-  }): BloodRequest => {
-    const randomNum = Math.floor(1000 + Math.random() * 9000);
-    const newId = `req-bc${randomNum}`;
-    const displayId = `BC${randomNum}`;
-    const nowIso = new Date().toISOString();
+  }): Promise<BloodRequest> => {
+    if (!supabase || !session?.user) {
+      setIsAuthModalOpen(true);
+      throw new Error('Please verify your email via OTP before sending an emergency request');
+    }
+    if (!params.patientName.trim()) throw new Error('Patient / attendant name is required');
+    if (!isValidPhone(params.patientPhone)) throw new Error('Enter a valid contact phone number');
+    if (params.units < 1 || params.units > 10) throw new Error('Units must be between 1 and 10');
 
-    const newRequest: BloodRequest = {
-      id: newId,
-      requestIdDisplay: displayId,
-      patientId: 'patient-current',
-      patientName: params.patientName,
-      patientPhone: params.patientPhone,
-      hospitalId: params.hospitalId,
-      hospitalName: params.hospitalName,
-      bloodGroup: params.bloodGroup,
-      component: params.component,
-      units: params.units,
-      urgency: params.urgency,
-      status: 'created',
-      location: params.location,
-      distanceKm: 2.1,
-      requiredByTime: params.requiredByTime,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      notes: params.notes,
-    };
-
-    setRequests((prev) => [newRequest, ...prev]);
-    setActiveTrackingRequestId(newId);
-
-    // MATCHING LOGIC (Section 6)
-    // 1. Blood group compatible
-    // 2. Donor available
-    // 3. Within 10 km
-    // 4. Eligible (last donation > 90 days)
-    const matchedDonors = donors.filter((donor) => {
-      const compatible = isDonorCompatible(donor.bloodGroup, params.bloodGroup);
-      const isEligible = isDonorEligible(donor.lastDonationDate);
-      const inRadius = donor.distanceKm <= 10;
-      return donor.available && compatible && isEligible && inRadius;
-    });
-
-    // Push notification to Hospital staff
-    triggerNotification({
-      targetRole: 'hospital',
-      requestId: newId,
-      title: 'New Emergency Blood Request',
-      message: `🚨 New ${params.bloodGroup} emergency request — ${params.units} units required by ${params.patientName}.`,
-      urgency: 'emergency',
-    });
-
-    // Push notification to eligible nearby donors
-    if (matchedDonors.length > 0) {
-      matchedDonors.forEach((donor) => {
-        triggerNotification({
-          targetRole: 'donor',
-          targetUserId: donor.userId,
-          requestId: newId,
-          title: 'Emergency Blood Request Nearby',
-          message: `🚨 An ${params.bloodGroup} emergency request is ${donor.distanceKm} km from you at ${params.hospitalName}.`,
-          urgency: 'emergency',
-        });
-      });
+    // Client-side rate limit pre-check (mirrors server 5 requests / 15 min)
+    const fifteenMinAgo = Date.now() - 15 * 60 * 1000;
+    lastRequestTimestampsRef.current = lastRequestTimestampsRef.current.filter(
+      (t) => t > fifteenMinAgo
+    );
+    if (lastRequestTimestampsRef.current.length >= 5) {
+      throw new Error('Rate limit exceeded: max 5 emergency requests every 15 minutes');
     }
 
-    return newRequest;
+    const { data, error } = await supabase.rpc('create_emergency_request', {
+      p_blood_group: params.bloodGroup,
+      p_component: params.component,
+      p_units: params.units,
+      p_hospital_id: params.hospitalId,
+      p_urgency: params.urgency,
+      p_patient_name: params.patientName.trim(),
+      p_patient_phone: params.patientPhone.trim(),
+      p_required_by_time: params.requiredByTime,
+      p_location: params.location.trim(),
+      p_latitude: params.latitude ?? searchCoords.latitude,
+      p_longitude: params.longitude ?? searchCoords.longitude,
+      p_notes: params.notes?.trim() || null,
+    });
+
+    if (error) throw error;
+
+    lastRequestTimestampsRef.current.push(Date.now());
+    const mapped = mapRequestRow(data as Record<string, unknown>);
+    setRequests((prev) => [mapped, ...prev.filter((r) => r.id !== mapped.id)]);
+    setActiveTrackingRequestId(mapped.id);
+    pushToast({
+      targetRole: 'patient',
+      requestId: mapped.id,
+      title: 'Emergency Broadcast Sent',
+      message: `Request #${mapped.requestIdDisplay} sent to ${mapped.hospitalName} and eligible nearby donors.`,
+      urgency: 'emergency',
+    });
+    await refreshData();
+    return mapped;
   };
 
-  /**
-   * Donor accepts urgent request
-   */
-  const acceptRequestAsDonor = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    setRequests((prev) =>
-      prev.map((req) => {
-        if (req.id === requestId) {
-          return {
-            ...req,
-            status: 'donor_hospital_found',
-            matchedDonorId: currentDonor.userId,
-            matchedDonorName: `${currentDonor.name} (Verified Donor)`,
-            donorAcceptedAt: nowIso,
-            updatedAt: nowIso,
-          };
-        }
-        return req;
-      })
-    );
-
-    const targetReq = requests.find((r) => r.id === requestId);
-    const reqGroup = targetReq?.bloodGroup || 'Blood';
-
-    // Notify patient
-    triggerNotification({
-      targetRole: 'patient',
-      requestId,
-      title: 'Donor Found & Accepted',
-      message: `🩸 Your ${reqGroup} request has been accepted by verified donor ${currentDonor.name}.`,
+  const acceptRequestAsDonor = async (requestId: string) => {
+    if (!supabase || !session?.user) throw new Error('Sign in required');
+    const { data, error } = await supabase.rpc('accept_blood_request', {
+      p_request_id: requestId,
+    });
+    if (error) throw error;
+    const updated = mapRequestRow(data as Record<string, unknown>);
+    setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    pushToast({
+      targetRole: 'donor',
+      requestId: updated.id,
+      title: 'Request Accepted',
+      message: `You accepted #${updated.requestIdDisplay}. The requester can now contact you.`,
       urgency: 'normal',
     });
-
-    // Notify hospital
-    triggerNotification({
-      targetRole: 'hospital',
-      requestId,
-      title: 'Donor Confirmed for Request',
-      message: `✅ Donor ${currentDonor.name} (${currentDonor.bloodGroup}) accepted request #${targetReq?.requestIdDisplay || requestId}.`,
-      urgency: 'normal',
-    });
+    await refreshData();
   };
 
   const declineRequestAsDonor = (requestId: string) => {
-    // In MVP, declining simply removes or dismisses from current donor's immediate view
+    setDismissedRequestIds((prev) => (prev.includes(requestId) ? prev : [...prev, requestId]));
   };
 
-  /**
-   * Hospital confirms request / supplies blood
-   */
-  const confirmRequestAsHospital = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    let targetReq: BloodRequest | undefined;
-
-    setRequests((prev) =>
-      prev.map((req) => {
-        if (req.id === requestId) {
-          targetReq = req;
-          return {
-            ...req,
-            status: 'confirmation_pending',
-            hospitalConfirmedAt: nowIso,
-            updatedAt: nowIso,
-          };
-        }
-        return req;
-      })
-    );
-
-    // Deduct units from hospital inventory
-    if (targetReq) {
-      setInventories((prev) =>
-        prev.map((inv) => {
-          if (
-            inv.hospitalId === currentHospital.id &&
-            inv.bloodGroup === targetReq?.bloodGroup &&
-            inv.component === targetReq?.component
-          ) {
-            return {
-              ...inv,
-              units: Math.max(0, inv.units - (targetReq?.units || 1)),
-              updatedAt: nowIso,
-            };
-          }
-          return inv;
-        })
-      );
-    }
-
-    // Notify patient
-    triggerNotification({
-      targetRole: 'patient',
-      requestId,
-      title: 'Request Confirmed by Hospital',
-      message: `🩸 Your ${targetReq?.bloodGroup || 'O+'} request has been accepted by ${currentHospital.name}. Verification in progress.`,
+  const confirmRequestAsHospital = async (requestId: string) => {
+    if (!supabase || !session?.user) throw new Error('Sign in required');
+    const { data, error } = await supabase.rpc('confirm_blood_request', {
+      p_request_id: requestId,
+    });
+    if (error) throw error;
+    const updated = mapRequestRow(data as Record<string, unknown>);
+    setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    pushToast({
+      targetRole: 'hospital',
+      requestId: updated.id,
+      title: 'Reserve Confirmed',
+      message: `Request #${updated.requestIdDisplay} moved to Confirmation Pending.`,
       urgency: 'normal',
     });
+    await refreshData();
   };
 
-  /**
-   * Mark as fulfilled
-   */
-  const fulfillRequest = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    setRequests((prev) =>
-      prev.map((req) =>
-        req.id === requestId
-          ? { ...req, status: 'fulfilled', updatedAt: nowIso }
-          : req
-      )
-    );
-
-    const targetReq = requests.find((r) => r.id === requestId);
-
-    triggerNotification({
-      targetRole: 'patient',
-      requestId,
-      title: 'Blood Transfusion Fulfilled',
-      message: `✅ Blood request #${targetReq?.requestIdDisplay || requestId} is successfully fulfilled!`,
+  const fulfillRequest = async (requestId: string) => {
+    if (!supabase || !session?.user) throw new Error('Sign in required');
+    const { data, error } = await supabase.rpc('fulfill_blood_request', {
+      p_request_id: requestId,
+    });
+    if (error) throw error;
+    const updated = mapRequestRow(data as Record<string, unknown>);
+    setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    pushToast({
+      targetRole: 'hospital',
+      requestId: updated.id,
+      title: 'Request Fulfilled',
+      message: `Request #${updated.requestIdDisplay} marked as Fulfilled.`,
       urgency: 'normal',
     });
+    await refreshData();
   };
 
-  const cancelRequest = (requestId: string) => {
-    const nowIso = new Date().toISOString();
-    setRequests((prev) =>
-      prev.map((req) =>
-        req.id === requestId
-          ? { ...req, status: 'cancelled', updatedAt: nowIso }
-          : req
-      )
+  const cancelRequest = async (requestId: string) => {
+    if (!supabase || !session?.user) throw new Error('Sign in required');
+    const { data, error } = await supabase.rpc('cancel_blood_request', {
+      p_request_id: requestId,
+    });
+    if (error) throw error;
+    const updated = mapRequestRow(data as Record<string, unknown>);
+    setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    pushToast({
+      targetRole: 'patient',
+      requestId: updated.id,
+      title: 'Request Cancelled',
+      message: `Request #${updated.requestIdDisplay} has been cancelled.`,
+      urgency: 'normal',
+    });
+    await refreshData();
+  };
+
+  const getAcceptedDonorContact = async (
+    requestId: string
+  ): Promise<AcceptedDonorContact | null> => {
+    if (!supabase || !session?.user) return null;
+    const { data, error } = await supabase.rpc('get_accepted_donor_contact', {
+      p_request_id: requestId,
+    });
+    if (error || !data || !Array.isArray(data) || data.length === 0) return null;
+    const row = data[0] as Record<string, unknown>;
+    return {
+      donorName: String(row.donor_name),
+      donorPhone: String(row.donor_phone),
+      bloodGroup: row.blood_group as BloodGroup,
+    };
+  };
+
+  const markNotificationRead = async (notificationId: string) => {
+    if (!supabase || !session?.user) return;
+    await supabase.from('notifications').update({ read: true }).eq('id', notificationId);
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
     );
   };
 
-  const resetAllData = () => {
-    setInventories(INITIAL_INVENTORIES);
-    setDonors(INITIAL_DONORS);
-    setRequests(INITIAL_REQUESTS);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setActiveTrackingRequestId('req-bc1024');
-    localStorage.removeItem(STORAGE_KEYS.INVENTORIES);
-    localStorage.removeItem(STORAGE_KEYS.DONORS);
-    localStorage.removeItem(STORAGE_KEYS.REQUESTS);
-    localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
-    localStorage.removeItem(STORAGE_KEYS.ACTIVE_REQUEST_ID);
+  const markAllNotificationsRead = async () => {
+    if (!supabase || !session?.user) return;
+    const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
+    if (unreadIds.length === 0) return;
+    await supabase.from('notifications').update({ read: true }).in('id', unreadIds);
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   return (
     <BloodConnectContext.Provider
       value={{
+        isConfigured: isSupabaseConfigured,
+        authLoading,
+        loadingData,
+        dataError,
+        session,
+        authUser,
         currentRole,
         setCurrentRole,
-        patientPhone,
-        patientName,
-        isPatientLoggedIn,
-        loginPatient,
-        logoutPatient,
-        currentDonor,
-        isDonorLoggedIn: true,
-        loginDonor,
-        toggleDonorAvailability,
-        logoutDonor,
-        currentHospital,
-        isHospitalLoggedIn: true,
-        loginHospital,
-        logoutHospital,
+        sendEmailOtp,
+        verifyEmailOtp,
+        signOut,
+        updateUserProfile,
+        searchCoords,
+        setSearchCoords,
+        radiusKm,
+        setRadiusKm,
         hospitals,
         inventories,
-        donors,
+        publicDonorPins,
         requests,
         notifications,
+        donorProfile,
+        upsertDonorProfile,
+        toggleDonorAvailability,
+        dismissedRequestIds,
+        myHospital,
+        registerHospitalProfile,
         activeToast,
         dismissToast,
+        refreshData,
         updateHospitalInventory,
         createEmergencyRequest,
         acceptRequestAsDonor,
@@ -555,9 +945,13 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
         confirmRequestAsHospital,
         fulfillRequest,
         cancelRequest,
-        resetAllData,
+        getAcceptedDonorContact,
+        markNotificationRead,
+        markAllNotificationsRead,
         activeTrackingRequestId,
         setActiveTrackingRequestId,
+        isAuthModalOpen,
+        setIsAuthModalOpen,
       }}
     >
       {children}
