@@ -67,7 +67,7 @@ export const DonorView: React.FC<DonorViewProps> = ({ onRequestLogout }) => {
       requests
         .filter(
           (r) =>
-            r.status !== 'fulfilled' &&
+            r.status !== 'completed' &&
             r.status !== 'cancelled' &&
             isDonorCompatible(currentDonor.bloodGroup, r.bloodGroup)
         )
@@ -185,7 +185,7 @@ export const DonorView: React.FC<DonorViewProps> = ({ onRequestLogout }) => {
         <>
           {/* Donor Hero & Impact Row */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col justify-between gap-4">
+            <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-5 sm:p-6 shadow-xs bc-card-hover flex flex-col justify-between gap-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -225,7 +225,7 @@ export const DonorView: React.FC<DonorViewProps> = ({ onRequestLogout }) => {
                 <button
                   type="button"
                   onClick={() => setLiveModalOpen(true)}
-                  className="min-h-[48px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-rose-600/20 cursor-pointer"
+                  className="min-h-[48px] px-4 rounded-xl bg-[#8A0303] hover:bg-[#A4161A] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md bc-red-glow cursor-pointer"
                 >
                   <Radio className="w-4 h-4 animate-pulse" />
                   I&apos;m Donating Now
@@ -343,11 +343,11 @@ export const DonorView: React.FC<DonorViewProps> = ({ onRequestLogout }) => {
                               >
                                 I&apos;ll Donate
                               </button>
-                            ) : acceptedByMe && req.status === 'donor_matched' ? (
+                            ) : acceptedByMe && req.status === 'request_approved' ? (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void updateRequestStatus(req.id, 'donor_on_the_way')
+                                  void updateRequestStatus(req.id, 'on_the_way')
                                 }
                                 className="min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold cursor-pointer"
                               >

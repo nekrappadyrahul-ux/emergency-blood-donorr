@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Activity,
   Bell,
@@ -8,9 +9,6 @@ import {
   LogOut,
   Map as MapIcon,
   Moon,
-  Pause,
-  Play,
-  RotateCcw,
   Sun,
   User as UserIcon,
 } from 'lucide-react';
@@ -38,13 +36,24 @@ export const Navbar: React.FC<NavbarProps> = ({
     notifications,
     darkMode,
     toggleDarkMode,
-    simulationPaused,
-    toggleSimulationPaused,
-    resetAllData,
   } = useBloodConnect();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bellShake, setBellShake] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const prevUnreadRef = useRef(unreadCount);
+
+  useEffect(() => {
+    if (unreadCount > prevUnreadRef.current) {
+      setBellShake(true);
+      const t = window.setTimeout(() => setBellShake(false), 700);
+      prevUnreadRef.current = unreadCount;
+      return () => window.clearTimeout(t);
+    }
+    prevUnreadRef.current = unreadCount;
+  }, [unreadCount]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -56,7 +65,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
   const isHospital = session?.mode === 'hospital';
   const displayName = isHospital
     ? currentHospital.name
@@ -81,9 +89,13 @@ export const Navbar: React.FC<NavbarProps> = ({
         { id: 'profile', label: 'Profile', icon: <UserIcon className="w-4 h-4" /> },
       ];
 
+  const handleThemeClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    toggleDarkMode({ x: e.clientX, y: e.clientY });
+  };
+
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-black/95 backdrop-blur-md border-b border-slate-200 dark:border-[#2A0A0D]">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
           <div className="h-16 flex items-center justify-between gap-2">
             {/* Left: Logo + App Name */}
@@ -92,82 +104,73 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setActiveTab('home')}
               className="flex items-center gap-2.5 text-left cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/25 shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-[#8A0303] text-white flex items-center justify-center shadow-md bc-red-glow shrink-0">
                 <Droplet className="w-5 h-5 fill-white animate-bc-heartbeat" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">
+                  <span className="text-base sm:text-lg font-black tracking-tight">
                     BloodConnect
-                  </span>
-                  <span className="hidden sm:inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                    Live Demo
                   </span>
                 </div>
                 {isHospital ? (
-                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate max-w-[160px] sm:max-w-xs">
-                    {currentHospital.name}
+                  <p className="text-[11px] font-semibold text-[#8A0303] dark:text-[#A4161A] truncate max-w-[165px] sm:max-w-xs">
+                    {currentHospital.name} • {currentHospital.city}
                   </p>
                 ) : (
-                  <p className="hidden lg:block text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="hidden lg:block text-[11px] text-slate-500 dark:text-[#9A9A9A]">
                     Karnataka Blood Network
                   </p>
                 )}
               </div>
             </button>
 
-            {/* Center: Desktop PATIENT / DONOR Sliding Switch or Hospital Badge */}
+            {/* Center: Liquid Morphing PATIENT / DONOR Switch or Hospital Pill */}
             {!isHospital ? (
               <div className="hidden sm:flex items-center">
                 <div
                   role="tablist"
                   aria-label="Switch mode"
-                  className="relative grid grid-cols-2 w-56 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700"
+                  className="relative grid grid-cols-2 w-56 p-1 rounded-2xl bg-slate-100 dark:bg-[#140708] border border-slate-200 dark:border-[#2A0A0D]"
                 >
-                  <div
-                    aria-hidden="true"
-                    className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-xl bg-rose-600 shadow-sm transition-transform duration-300 ease-out ${
-                      currentRole === 'donor' ? 'translate-x-[calc(100%+4px)]' : 'translate-x-0'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={currentRole === 'patient'}
-                    onClick={() => setCurrentRole('patient')}
-                    className={`relative z-10 min-h-[36px] text-xs font-extrabold tracking-wide transition-colors cursor-pointer ${
-                      currentRole === 'patient'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                    }`}
-                  >
-                    PATIENT
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={currentRole === 'donor'}
-                    onClick={() => setCurrentRole('donor')}
-                    className={`relative z-10 min-h-[36px] text-xs font-extrabold tracking-wide transition-colors cursor-pointer ${
-                      currentRole === 'donor'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                    }`}
-                  >
-                    DONOR
-                  </button>
+                  {(['patient', 'donor'] as const).map((role) => {
+                    const active = currentRole === role;
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setCurrentRole(role)}
+                        className={`relative z-10 min-h-[36px] text-xs font-extrabold tracking-wide transition-colors cursor-pointer uppercase ${
+                          active
+                            ? 'text-white'
+                            : 'text-slate-600 dark:text-[#9A9A9A] hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="bc-role-pill-desktop"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            className="absolute inset-0 rounded-xl bg-[#8A0303] bc-red-glow -z-10"
+                          />
+                        )}
+                        {role}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ) : (
-              <div className="hidden sm:flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-800 px-3.5 py-1.5 border border-slate-200 dark:border-slate-700">
-                <Building2 className="w-4 h-4 text-rose-600" />
-                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                  {currentHospital.name}
+              <div className="hidden sm:flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-[#140708] px-3.5 py-1.5 border border-slate-200 dark:border-[#2A0A0D]">
+                <Building2 className="w-4 h-4 text-[#8A0303] dark:text-[#A4161A]" />
+                <span className="text-xs font-extrabold">
+                  {currentHospital.name} — {currentHospital.city}
                 </span>
               </div>
             )}
 
-            {/* Right: Desktop Nav Links + Sim Toggle + Theme + Bell + Avatar */}
+            {/* Right: Desktop Nav + Sim + Theme + Bell + Avatar */}
             <div className="flex items-center gap-1.5 sm:gap-2">
               <nav className="hidden lg:flex items-center gap-1 mr-1">
                 {desktopTabs.map((t) => (
@@ -177,8 +180,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => setActiveTab(t.id)}
                     className={`min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                       activeTab === t.id
-                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? 'bg-[#8A0303] text-white bc-red-glow'
+                        : 'text-slate-600 dark:text-[#9A9A9A] hover:bg-slate-100 dark:hover:bg-[#140708]'
                     }`}
                   >
                     {t.icon}
@@ -187,30 +190,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ))}
               </nav>
 
-              <button
-                type="button"
-                onClick={() => void toggleSimulationPaused()}
-                title={simulationPaused ? 'Resume live simulation' : 'Pause live simulation'}
-                className="hidden md:inline-flex min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 items-center gap-1.5 cursor-pointer"
-              >
-                {simulationPaused ? (
-                  <>
-                    <Play className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Sim Paused</span>
-                  </>
-                ) : (
-                  <>
-                    <Pause className="w-3.5 h-3.5 text-rose-600" />
-                    <span>Live Sim</span>
-                  </>
-                )}
-              </button>
 
               <button
                 type="button"
-                onClick={toggleDarkMode}
+                onClick={handleThemeClick}
                 aria-label="Toggle dark mode"
-                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-[#F5F5F5] hover:bg-slate-100 dark:hover:bg-[#140708] cursor-pointer"
               >
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -219,11 +204,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onOpenNotifications}
                 aria-label="Notifications"
-                className="relative min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="relative min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-[#F5F5F5] hover:bg-slate-100 dark:hover:bg-[#140708] cursor-pointer"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className={`w-4 h-4 ${bellShake ? 'animate-bc-bell text-[#A4161A]' : ''}`} />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-[10px] font-black text-white flex items-center justify-center">
+                  <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#8A0303] text-[10px] font-black text-white flex items-center justify-center">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
@@ -235,9 +220,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => setMenuOpen((v) => !v)}
                   aria-label="Account menu"
-                  className="min-h-[44px] sm:min-h-[38px] pl-1.5 pr-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] pl-1.5 pr-2.5 rounded-xl border border-slate-200 dark:border-[#2A0A0D] bg-white dark:bg-[#0F0F0F] flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-[#140708] cursor-pointer"
                 >
-                  <span className="w-7 h-7 rounded-lg bg-rose-600 text-white text-xs font-black flex items-center justify-center">
+                  <span className="w-7 h-7 rounded-lg bg-[#8A0303] text-white text-xs font-black flex items-center justify-center">
                     {initials}
                   </span>
                   <span className="hidden md:inline text-xs font-bold max-w-[96px] truncate">
@@ -246,10 +231,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
 
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl py-1.5 z-50">
-                    <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] shadow-2xl py-1.5 z-50">
+                    <div className="px-3.5 py-2 border-b border-slate-100 dark:border-[#2A0A0D]">
                       <p className="text-xs font-extrabold truncate">{displayName}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-[#9A9A9A]">
                         {isHospital
                           ? currentHospital.city
                           : `${currentUser?.bloodGroup || currentDonor.bloodGroup} • ${currentUser?.city || currentDonor.city}`}
@@ -262,7 +247,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           setActiveTab('profile');
                           setMenuOpen(false);
                         }}
-                        className="w-full min-h-[44px] px-3.5 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        className="w-full min-h-[44px] px-3.5 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-[#140708] cursor-pointer"
                       >
                         <UserIcon className="w-4 h-4 text-slate-500" />
                         Profile &amp; Settings
@@ -270,29 +255,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => {
-                        void toggleSimulationPaused();
+                      onClick={(e) => {
+                        toggleDarkMode({ x: e.clientX, y: e.clientY });
                         setMenuOpen(false);
                       }}
-                      className="w-full min-h-[44px] px-3.5 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer md:hidden"
+                      className="w-full min-h-[44px] px-3.5 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-[#140708] cursor-pointer"
                     >
-                      {simulationPaused ? (
-                        <Play className="w-4 h-4 text-emerald-600" />
+                      {darkMode ? (
+                        <Sun className="w-4 h-4 text-amber-500" />
                       ) : (
-                        <Pause className="w-4 h-4 text-rose-600" />
+                        <Moon className="w-4 h-4 text-slate-500" />
                       )}
-                      {simulationPaused ? 'Resume Live Simulation' : 'Pause Live Simulation'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void resetAllData();
-                        setMenuOpen(false);
-                      }}
-                      className="w-full min-h-[44px] px-3.5 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4 text-amber-600" />
-                      Reset demo data
+                      {darkMode ? 'Light Theme' : 'Dark Theme'}
                     </button>
                     <button
                       type="button"
@@ -300,7 +274,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         setMenuOpen(false);
                         onRequestLogout();
                       }}
-                      className="w-full min-h-[44px] px-3.5 text-left text-xs font-bold text-rose-600 flex items-center gap-2.5 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      className="w-full min-h-[44px] px-3.5 text-left text-xs font-bold text-[#8A0303] dark:text-[#A4161A] flex items-center gap-2.5 hover:bg-rose-50 dark:hover:bg-[#4A0006]/40 cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
                       Logout
@@ -311,34 +285,32 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </div>
 
-          {/* Mobile Patient / Donor Switch below Top Bar */}
+          {/* Mobile Patient / Donor Morphing Switch below Top Bar */}
           {!isHospital && (
             <div className="sm:hidden pb-2.5">
-              <div className="relative grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                <div
-                  aria-hidden="true"
-                  className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg bg-rose-600 shadow-xs transition-transform duration-300 ease-out ${
-                    currentRole === 'donor' ? 'translate-x-[calc(100%+4px)]' : 'translate-x-0'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setCurrentRole('patient')}
-                  className={`relative z-10 min-h-[38px] text-xs font-extrabold cursor-pointer ${
-                    currentRole === 'patient' ? 'text-white' : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  PATIENT
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentRole('donor')}
-                  className={`relative z-10 min-h-[38px] text-xs font-extrabold cursor-pointer ${
-                    currentRole === 'donor' ? 'text-white' : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  DONOR
-                </button>
+              <div className="relative grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-[#140708] border border-slate-200 dark:border-[#2A0A0D]">
+                {(['patient', 'donor'] as const).map((role) => {
+                  const active = currentRole === role;
+                  return (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() => setCurrentRole(role)}
+                      className={`relative z-10 min-h-[38px] text-xs font-extrabold uppercase cursor-pointer ${
+                        active ? 'text-white' : 'text-slate-600 dark:text-[#9A9A9A]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="bc-role-pill-mobile"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-lg bg-[#8A0303] -z-10"
+                        />
+                      )}
+                      {role}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -348,7 +320,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-black/95 backdrop-blur-md border-t border-slate-200 dark:border-[#2A0A0D] px-2 py-1"
       >
         <div className={`grid ${isHospital ? 'grid-cols-3' : 'grid-cols-4'} gap-1`}>
           {desktopTabs.map((t) => {
@@ -360,8 +332,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => setActiveTab(t.id)}
                 className={`min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition cursor-pointer ${
                   active
-                    ? 'text-rose-600 dark:text-rose-400 bg-rose-50/70 dark:bg-rose-950/40'
-                    : 'text-slate-500 dark:text-slate-400'
+                    ? 'text-[#8A0303] dark:text-[#A4161A] bg-rose-50/70 dark:bg-[#140708]'
+                    : 'text-slate-500 dark:text-[#9A9A9A]'
                 }`}
               >
                 {t.icon}

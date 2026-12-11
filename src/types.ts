@@ -6,10 +6,10 @@ export type UserRole = 'patient' | 'donor' | 'hospital';
 
 export type RequestStatus =
   | 'requested'
-  | 'donor_matched'
-  | 'donor_on_the_way'
-  | 'donated_at_hospital'
-  | 'fulfilled'
+  | 'hospital_notified'
+  | 'request_approved'
+  | 'on_the_way'
+  | 'completed'
   | 'cancelled';
 
 export type UrgencyLevel = 'Normal' | 'Urgent' | 'Critical';
@@ -197,5 +197,4 @@ export interface DemoStore {
   donations: DonationRecord[];
   notifications: NotificationItem[];
   liveEvents: LiveEvent[];
-  simulationPaused: boolean;
 }

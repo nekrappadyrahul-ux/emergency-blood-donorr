@@ -22,7 +22,7 @@ export const EmergencyRequestModal: React.FC<EmergencyRequestModalProps> = ({
   const { hospitals, currentUser, createEmergencyRequest, isMutating } = useBloodConnect();
 
   const [patientName, setPatientName] = useState(currentUser?.name || '');
-  const [bloodGroup, setBloodGroup] = useState<BloodGroup>(defaultBloodGroup);
+  const [bloodGroup, setBloodGroup] = useState<BloodGroup>(currentUser?.bloodGroup || defaultBloodGroup);
   const [component, setComponent] = useState<BloodComponent>('Red Blood Cells');
   const [units, setUnits] = useState(2);
   const [hospitalId, setHospitalId] = useState(defaultHospitalId || hospitals[0]?.id || 'hosp-1');
@@ -32,8 +32,8 @@ export const EmergencyRequestModal: React.FC<EmergencyRequestModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setPatientName(currentUser?.name || 'Priya Sharma');
-    setBloodGroup(defaultBloodGroup);
+    setPatientName(currentUser?.name || '');
+    setBloodGroup(currentUser?.bloodGroup || defaultBloodGroup);
     if (defaultHospitalId) setHospitalId(defaultHospitalId);
   }, [currentUser?.name, defaultBloodGroup, defaultHospitalId, isOpen]);
 
@@ -41,9 +41,12 @@ export const EmergencyRequestModal: React.FC<EmergencyRequestModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentUser?.name || !currentUser.phone) {
+      throw new Error('Complete your patient profile before submitting a request.');
+    }
     const created = await createEmergencyRequest({
-      patientName: patientName.trim() || 'Patient',
-      patientPhone: currentUser?.phone || '+91 98450 11223',
+      patientName: patientName.trim() || currentUser.name,
+      patientPhone: currentUser.phone,
       bloodGroup,
       component,
       units,

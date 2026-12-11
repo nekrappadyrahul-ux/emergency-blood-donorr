@@ -24,7 +24,6 @@ import {
   readSessionSync,
   writeSessionSync,
 } from '../services/api';
-import { createSeedStore } from '../data/initialData';
 
 export type MainNavTab = 'home' | 'map' | 'activity' | 'profile';
 
@@ -57,7 +56,6 @@ interface BloodConnectContextType {
   donations: DonationRecord[];
   notifications: NotificationItem[];
   liveEvents: LiveEvent[];
-  simulationPaused: boolean;
 
   // UI Helpers
   activeToast: NotificationItem | null;
@@ -66,9 +64,11 @@ interface BloodConnectContextType {
   activeTrackingRequestId: string | null;
   setActiveTrackingRequestId: (id: string | null) => void;
   darkMode: boolean;
-  toggleDarkMode: () => void;
+  toggleDarkMode: (origin?: { x: number; y: number }) => void;
 
   // Auth actions
+  sendIndividualOtp: (phone10: string) => Promise<void>;
+  verifyIndividualOtp: (phone10: string, token: string) => Promise<void>;
   checkPhoneRegistered: (phone10: string) => Promise<{ exists: boolean; user?: User }>;
   completeIndividualAuth: (params: {
     phone10: string;
@@ -80,7 +80,7 @@ interface BloodConnectContextType {
     longitude?: number;
     availableToDonate?: boolean;
   }) => Promise<void>;
-  loginHospital: (emailOrId: string, password: string) => Promise<void>;
+  loginHospital: (hospitalId: string, password: string) => Promise<void>;
   switchHospital: (hospitalId: string) => Promise<void>;
   logout: () => void;
 
@@ -121,8 +121,6 @@ interface BloodConnectContextType {
   updateUserLocation: (city: string, latitude: number, longitude: number) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
-  toggleSimulationPaused: () => Promise<void>;
-  resetAllData: () => Promise<void>;
 }
 
 const BloodConnectContext = createContext<BloodConnectContextType | undefined>(undefined);
@@ -141,7 +139,10 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(THEME_KEY) === 'dark';
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return true;
     } catch {
       return false;
     }
@@ -185,7 +186,17 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
       })
       .catch(() => {
         if (!active) return;
-        setStore(createSeedStore());
+        setStore({
+          users: [],
+          donors: [],
+          patients: [],
+          hospitals: [],
+          bloodStock: [],
+          requests: [],
+          donations: [],
+          notifications: [],
+          liveEvents: [],
+        });
         setIsLoading(false);
       });
     return () => {
@@ -193,53 +204,16 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, []);
 
-  // Cross-tab synchronization via window storage event
+  // Live database synchronization
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === DEMO_STORE_KEY && e.newValue) {
-        try {
-          const next = JSON.parse(e.newValue) as DemoStore;
-          setStore((prev) => {
-            const newest = next.notifications[0];
-            if (newest && prev.notifications[0]?.id !== newest.id && !newest.read) {
-              showToast(newest);
-            }
-            return next;
-          });
-        } catch {
-          // ignore malformed external write
-        }
-      }
-      if (e.key === AUTH_SESSION_KEY) {
-        setSession(readSessionSync());
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [showToast]);
-
-  // Live simulation every 15-25 seconds when logged in & unpaused
-  useEffect(() => {
-    if (!session || store.simulationPaused) return;
-    let timeoutId: number;
-    const scheduleNext = () => {
-      const intervalMs = 15000 + Math.floor(Math.random() * 10000);
-      timeoutId = window.setTimeout(async () => {
-        try {
-          const res = await demoApi.generateSimulatedEvent();
-          if (res) {
-            setStore(res.store);
-            showToast(res.notification);
-          }
-        } catch {
-          // ignore simulation tick error
-        }
-        scheduleNext();
-      }, intervalMs);
-    };
-    scheduleNext();
-    return () => window.clearTimeout(timeoutId);
-  }, [session, store.simulationPaused, showToast]);
+    let unsubscribe: (() => void) | undefined;
+    void demoApi.subscribeToStore((next) => {
+      setStore(next);
+    }).then((cleanup) => {
+      unsubscribe = cleanup;
+    }).catch(() => undefined);
+    return () => unsubscribe?.();
+  }, []);
 
   const currentRole: UserRole = session?.activeRole ?? 'patient';
 
@@ -264,7 +238,22 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const match = store.donors.find((d) => d.userId === session.userId);
       if (match) return match;
     }
-    return store.donors[0];
+    return store.donors[0] ?? {
+      userId: '',
+      name: '',
+      phone: '',
+      bloodGroup: 'O+' as const,
+      available: false,
+      location: '',
+      city: '',
+      latitude: 0,
+      longitude: 0,
+      distanceKm: 0,
+      lastDonationDate: '',
+      totalDonations: 0,
+      verified: false,
+      badges: [],
+    };
   }, [session, store.donors]);
 
   const currentHospital = useMemo(() => {
@@ -272,7 +261,18 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const match = store.hospitals.find((h) => h.id === session.hospitalId);
       if (match) return match;
     }
-    return store.hospitals[0];
+    return store.hospitals[0] ?? {
+      id: '',
+      userId: '',
+      email: '',
+      name: '',
+      address: '',
+      city: '',
+      phone: '',
+      latitude: 0,
+      longitude: 0,
+      verified: false,
+    };
   }, [session, store.hospitals]);
 
   const runMutation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
@@ -288,6 +288,14 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setIsMutating(false);
     }
   }, []);
+
+  const sendIndividualOtp = useCallback((phone10: string) => {
+    return runMutation(() => demoApi.sendIndividualOtp(phone10));
+  }, [runMutation]);
+
+  const verifyIndividualOtp = useCallback((phone10: string, token: string) => {
+    return runMutation(() => demoApi.verifyIndividualOtp(phone10, token));
+  }, [runMutation]);
 
   const checkPhoneRegistered = useCallback((phone10: string) => {
     return demoApi.checkPhoneRegistered(phone10);
@@ -315,9 +323,9 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const loginHospital = useCallback(
-    async (emailOrId: string, password: string) => {
+    async (hospitalId: string, password: string) => {
       await runMutation(async () => {
-        const res = await demoApi.loginHospital({ emailOrId, password });
+        const res = await demoApi.loginHospital({ hospitalId, password });
         setStore(res.store);
         setSession(res.session);
         setActiveTab('home');
@@ -337,6 +345,7 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const logout = useCallback(() => {
     writeSessionSync(null);
+    void demoApi.logout();
     setSession(null);
     setActiveTab('home');
   }, []);
@@ -484,18 +493,50 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setStore(next);
   }, []);
 
-  const toggleSimulationPaused = useCallback(async () => {
-    const next = await demoApi.setSimulationPaused(!store.simulationPaused);
-    setStore(next);
-  }, [store.simulationPaused]);
 
-  const resetAllData = useCallback(async () => {
-    await runMutation(async () => {
-      const next = await demoApi.resetDemoData();
-      setStore(next);
-      setActiveTrackingRequestId(next.requests[0]?.id ?? null);
-    });
-  }, [runMutation]);
+  const toggleDarkMode = useCallback(
+    (origin?: { x: number; y: number }) => {
+      const prefersReduced =
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      const doc = document as Document & {
+        startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+      };
+      if (!doc.startViewTransition || prefersReduced) {
+        setDarkMode((v) => !v);
+        return;
+      }
+      const x = origin?.x ?? window.innerWidth - 48;
+      const y = origin?.y ?? 32;
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+      const transition = doc.startViewTransition(() => {
+        setDarkMode((v) => !v);
+      });
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 420,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)',
+            }
+          );
+        })
+        .catch(() => {
+          // ignore animation fallback
+        });
+    },
+    []
+  );
+
 
   return (
     <BloodConnectContext.Provider
@@ -510,6 +551,8 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setCurrentRole,
         activeTab,
         setActiveTab,
+        sendIndividualOtp,
+        verifyIndividualOtp,
         currentUser,
         currentDonor,
         currentHospital,
@@ -521,14 +564,13 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
         donations: store.donations,
         notifications: store.notifications,
         liveEvents: store.liveEvents,
-        simulationPaused: store.simulationPaused,
         activeToast,
         showToast,
         dismissToast,
         activeTrackingRequestId,
         setActiveTrackingRequestId,
         darkMode,
-        toggleDarkMode: () => setDarkMode((v) => !v),
+        toggleDarkMode,
         checkPhoneRegistered,
         completeIndividualAuth,
         loginHospital,
@@ -544,8 +586,6 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
         updateUserLocation,
         markAllNotificationsRead,
         markNotificationRead,
-        toggleSimulationPaused,
-        resetAllData,
       }}
     >
       {children}

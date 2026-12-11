@@ -1,14 +1,34 @@
-# PROJECT_STATUS.md
+# Project Status
 
-Last Updated: 2026-12-11 20:45 IST
-Repository: `d:\rahul nekrappady\...RAHUL PROJECT\bloodconnect-project\bloodconnect`
+Last updated: 2026-12-11
 
-## Current Status
-**COMPLETE** — Blood Connector Full Interactive DEMO (`Patient • Donor • Hospital`) is implemented, typechecked, built, and verified in a live browser across mobile (`375px`), tablet (`768px`), and desktop (`1440px`) viewports with zero console errors.
+## Implemented
 
-## Verification Summary
-- `npm run lint` (`tsc --noEmit`): **0 errors**.
-- `npm run build` (`vite build`): **Passed** (`dist/` built cleanly).
-- Live browser verification at `http://localhost:3000`:
-  - Patient/Donor OTP login (`123456`), Patient 8-blood-group grid, Leaflet + OpenStreetMap map (`12/12` tiles, `32` markers), Donor switch, Logout, and Hospital `Demo Login` (`/hospital-login`) all verified.
-  - Responsive checks at `375x812`, `768x1024`, and `1440x900`: **0** overflowing elements, **0** console/page errors.
+- Supabase client integration.
+- Patient phone OTP registration and account persistence.
+- Patient profile fields for name, phone, and blood group.
+- Database-backed emergency blood requests assigned to the selected hospital.
+- Hospital-specific incoming request data.
+- Hospital accept/reject/status controls.
+- Five-stage patient request tracker with live database synchronization.
+- Animated delivery vehicle follows actual request progress.
+- Deep black and blood-red visual theme.
+- Seed data, demo reset actions, simulated events, demo OTP, and demo password flows removed.
+
+## Database Migration
+
+Run `supabase/required_changes.sql` after `supabase/schema.sql`.
+
+The migration adds patient fields and the five-stage statuses:
+
+- `requested`
+- `hospital_notified`
+- `request_approved`
+- `on_the_way`
+- `completed`
+- `cancelled`
+
+## Validation
+
+- `npm run lint`: passed.
+- `npm run build`: passed.

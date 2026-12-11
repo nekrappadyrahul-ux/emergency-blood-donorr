@@ -1,15 +1,15 @@
 import React from 'react';
-import { CheckCircle2, Clock, Droplet, MapPin, Navigation, Phone, XCircle } from 'lucide-react';
+import { CarFront, CheckCircle2, Clock, Droplet, MapPin, Navigation, XCircle } from 'lucide-react';
 import { useBloodConnect } from '../../context/BloodConnectContext';
 import { formatRelativeTime, maskPhone } from '../../data/compatibility';
 import { RequestStatus } from '../../types';
 
 const STAGES: Array<{ key: RequestStatus; label: string; sub: string }> = [
-  { key: 'requested', label: 'Requested', sub: 'Broadcasted to network' },
-  { key: 'donor_matched', label: 'Donor Matched', sub: 'Donor accepted request' },
-  { key: 'donor_on_the_way', label: 'Donor On The Way', sub: 'Heading to hospital' },
-  { key: 'donated_at_hospital', label: 'Donated at Hospital', sub: 'Unit collected & screened' },
-  { key: 'fulfilled', label: 'Fulfilled', sub: 'Transfusion completed' },
+  { key: 'requested', label: 'Request Submitted', sub: 'Patient submitted the emergency request' },
+  { key: 'hospital_notified', label: 'Hospital Notified', sub: 'Selected hospital received the request' },
+  { key: 'request_approved', label: 'Request Approved', sub: 'Hospital accepted and is processing it' },
+  { key: 'on_the_way', label: 'On The Way', sub: 'Blood arrangement or delivery is in progress' },
+  { key: 'completed', label: 'Completed', sub: 'The emergency request has been completed' },
 ];
 
 export const RequestTracker: React.FC = () => {
@@ -99,7 +99,7 @@ export const RequestTracker: React.FC = () => {
               <Navigation className="w-3.5 h-3.5 text-rose-600" />
               View on Map
             </button>
-            {activeReq.status !== 'fulfilled' && activeReq.status !== 'cancelled' && (
+            {activeReq.status !== 'completed' && activeReq.status !== 'cancelled' && (
               <button
                 type="button"
                 onClick={() => void updateRequestStatus(activeReq.id, 'cancelled')}
@@ -119,10 +119,16 @@ export const RequestTracker: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div className="relative h-10 flex items-center">
+              <div className="absolute left-[3%] right-[3%] h-2 rounded-full bg-slate-200 dark:bg-[#140708]" />
               <div
-                className="h-full rounded-full bg-gradient-to-r from-rose-500 to-emerald-500 transition-all duration-700 ease-out"
-                style={{ width: `${progressPct}%` }}
+                className="absolute left-[3%] h-2 rounded-full bg-[#8A0303] shadow-[0_0_14px_rgba(138,3,3,0.8)] transition-all duration-700 ease-out"
+                style={{ width: `${Math.max(0, Math.min(94, progressPct * 0.94))}%` }}
+              />
+              <CarFront
+                className="absolute top-1/2 h-7 w-7 -translate-y-1/2 text-[#A4161A] drop-shadow-[0_0_8px_rgba(164,22,26,0.9)] transition-all duration-700 ease-out"
+                style={{ left: `calc(3% + ${Math.max(0, Math.min(94, progressPct * 0.94))}% - 14px)` }}
+                aria-label="Delivery progress"
               />
             </div>
 
@@ -137,7 +143,7 @@ export const RequestTracker: React.FC = () => {
                       current
                         ? 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/40'
                         : done
-                          ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20'
+                          ? 'border-[#8A0303]/50 bg-[#8A0303]/10 dark:bg-[#4A0006]/30'
                           : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 opacity-65'
                     }`}
                   >
@@ -145,7 +151,7 @@ export const RequestTracker: React.FC = () => {
                       <span className="text-[11px] font-black">Step {i + 1}</span>
                       {done ? (
                         <CheckCircle2
-                          className={`w-4 h-4 ${current ? 'text-rose-600 animate-pulse' : 'text-emerald-600'}`}
+                          className={`w-4 h-4 ${current ? 'text-[#A4161A] animate-pulse' : 'text-[#8A0303]'}`}
                         />
                       ) : (
                         <Clock className="w-4 h-4 text-slate-400" />
@@ -161,18 +167,19 @@ export const RequestTracker: React.FC = () => {
         )}
 
         {activeReq.matchedDonorName && (
-          <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="rounded-xl bg-[#4A0006]/20 border border-[#8A0303]/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
+              <p className="text-xs font-extrabold text-[#A4161A]">
                 Matched Donor: {activeReq.matchedDonorName}
               </p>
-              <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                {activeReq.scheduledDonationTime || 'Confirmed'} •{' '}
-                {maskPhone(activeReq.matchedDonorPhone || '+919845011223')}
-              </p>
+              {activeReq.matchedDonorPhone && (
+                <p className="text-[11px] text-slate-500">
+                  {maskPhone(activeReq.matchedDonorPhone)}
+                </p>
+              )}
             </div>
             <span className="text-[11px] font-bold text-slate-500 inline-flex items-center gap-1">
-              <Phone className="w-3.5 h-3.5" />
+              <Clock className="w-3.5 h-3.5" />
               Updated {formatRelativeTime(activeReq.updatedAt)}
             </span>
           </div>

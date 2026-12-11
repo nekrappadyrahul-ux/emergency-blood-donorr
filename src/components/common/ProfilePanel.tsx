@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, MapPin, Phone, RotateCcw, ShieldCheck, User as UserIcon, LogOut } from 'lucide-react';
+import { Award, MapPin, Phone, ShieldCheck, User as UserIcon, LogOut } from 'lucide-react';
 import { useBloodConnect } from '../../context/BloodConnectContext';
 import { KARNATAKA_CITIES } from '../../data/locations';
 import { computeDonorBadges, getNextEligibleDate } from '../../data/compatibility';
@@ -14,7 +14,6 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({ onRequestLogout }) =
     currentDonor,
     toggleDonorAvailability,
     updateUserLocation,
-    resetAllData,
     isMutating,
   } = useBloodConnect();
 
@@ -133,17 +132,9 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({ onRequestLogout }) =
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row gap-3 justify-between items-center">
         <div className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400">
           <UserIcon className="w-4 h-4 text-slate-400" />
-          <span>Demo data syncs live across tabs in localStorage.</span>
+          <span>Profile and request data sync through the database.</span>
         </div>
         <div className="flex gap-2.5 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => void resetAllData()}
-            className="flex-1 sm:flex-none min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4 text-amber-600" />
-            Reset Demo Data
-          </button>
           <button
             type="button"
             onClick={onRequestLogout}

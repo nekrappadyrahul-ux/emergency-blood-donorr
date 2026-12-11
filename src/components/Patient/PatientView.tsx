@@ -99,7 +99,7 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
   );
 
   const activeRequests = useMemo(
-    () => requests.filter((r) => r.status !== 'fulfilled' && r.status !== 'cancelled'),
+    () => requests.filter((r) => r.status !== 'completed' && r.status !== 'cancelled'),
     [requests]
   );
 
@@ -183,13 +183,13 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
       {activeTab === 'home' && (
         <>
           {/* Hero Greeting + Actions */}
-          <div className="rounded-2xl bg-gradient-to-br from-rose-600 via-rose-600 to-rose-700 text-white p-6 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="rounded-2xl bg-gradient-to-br from-[#8A0303] via-[#8A0303] to-[#4A0006] text-white p-6 shadow-lg bc-red-glow flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-wider text-rose-100">
                 Patient Dashboard • {currentUser?.city || 'Karnataka'}
               </p>
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-                Hello, {currentUser?.name || 'Priya Sharma'}
+                Hello, {currentUser?.name || 'Patient'}
               </h1>
               <p className="text-xs sm:text-sm text-rose-100 max-w-xl">
                 Check real-time hospital blood availability across Karnataka, match compatible
@@ -200,7 +200,7 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
               <button
                 type="button"
                 onClick={() => openRequestModal()}
-                className="min-h-[48px] px-5 rounded-xl bg-white text-rose-700 hover:bg-rose-50 font-black text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition hover:-translate-y-0.5"
+                className="min-h-[48px] px-5 rounded-xl bg-white text-[#8A0303] hover:bg-rose-50 font-black text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition hover:-translate-y-0.5"
               >
                 <Plus className="w-4 h-4" />
                 Request Blood
@@ -218,9 +218,9 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
 
           {/* Summary Stat Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-              <p className="text-xs font-bold text-slate-500">Units Nearby</p>
-              <p className="text-2xl font-black text-rose-600 mt-1">
+            <div className="rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-4 shadow-xs bc-card-hover">
+              <p className="text-xs font-bold text-slate-500 dark:text-[#9A9A9A]">Units Nearby</p>
+              <p className="text-2xl font-black text-[#8A0303] dark:text-[#A4161A] mt-1">
                 <CountUpNumber value={totalNearbyUnits} />
               </p>
               <p className="text-[11px] text-slate-400 mt-0.5">Across {hospitals.length} hospitals</p>

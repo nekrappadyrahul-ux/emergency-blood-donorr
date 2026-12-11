@@ -26,8 +26,6 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
     isMutating,
     activeTab,
     currentHospital,
-    hospitals,
-    switchHospital,
     inventories,
     requests,
     donations,
@@ -62,28 +60,30 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
     [currentHospital.id, inventories]
   );
 
+  // Scoped strictly to THIS hospital
   const hospitalRequests = useMemo(
     () =>
-      requests
-        .filter((r) => r.status !== 'cancelled')
-        .sort((a, b) => (a.hospitalId === currentHospital.id ? -1 : 1) - (b.hospitalId === currentHospital.id ? -1 : 1)),
+      requests.filter(
+        (r) => r.hospitalId === currentHospital.id && r.status !== 'cancelled'
+      ),
     [currentHospital.id, requests]
   );
 
   const scheduledDonors = useMemo(
     () =>
-      requests.filter(
+      hospitalRequests.filter(
         (r) =>
-          (r.status === 'donor_matched' || r.status === 'donor_on_the_way') &&
-          r.matchedDonorName
+          r.status === 'on_the_way' && r.matchedDonorName
       ),
-    [requests]
+    [hospitalRequests]
   );
 
   const todaysDonations = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
-    return donations.filter((d) => d.donatedAt.slice(0, 10) === today);
-  }, [donations]);
+    return donations.filter(
+      (d) => d.hospitalId === currentHospital.id && d.donatedAt.slice(0, 10) === today
+    );
+  }, [currentHospital.id, donations]);
 
   const maxUnits = Math.max(12, ...hospitalStock.map((s) => s.units));
 
@@ -133,48 +133,35 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
       {(activeTab === 'home' || activeTab === 'activity') && (
         <>
           {/* Hospital Header Bar */}
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-sky-100 dark:bg-sky-950 text-sky-600 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-[#4A0006] text-[#8A0303] dark:text-[#A4161A] flex items-center justify-center shrink-0">
                 <Building2 className="w-6 h-6" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-sky-600">
-                    Hospital Portal
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#8A0303] dark:text-[#A4161A]">
+                    Hospital Portal • {currentHospital.city}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                    Live Sync Active
+                    Live Sync
                   </span>
                 </div>
                 <h1 className="text-xl sm:text-2xl font-black mt-0.5">{currentHospital.name}</h1>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-[#9A9A9A]">
                   {currentHospital.address} • {currentHospital.phone}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <select
-                aria-label="Switch hospital"
-                value={currentHospital.id}
-                onChange={(e) => void switchHospital(e.target.value)}
-                className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-xs font-bold"
-              >
-                {hospitals.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name} ({h.city})
-                  </option>
-                ))}
-              </select>
-
               <button
                 type="button"
                 onClick={() => {
                   setStockModalGroup('O-');
                   setStockModalOpen(true);
                 }}
-                className="min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 rounded-xl border border-[#8A0303] text-[#8A0303] dark:text-white dark:bg-[#140708] hover:bg-rose-50 dark:hover:bg-[#4A0006]/50 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
                 <Megaphone className="w-4 h-4" />
                 We Have Blood Available
@@ -183,7 +170,7 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
               <button
                 type="button"
                 onClick={() => setUrgentModalOpen(true)}
-                className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 rounded-xl bg-[#8A0303] hover:bg-[#A4161A] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer bc-red-glow"
               >
                 <AlertTriangle className="w-4 h-4" />
                 Post Urgent Need
@@ -196,22 +183,28 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
               {/* Metrics + Mini Chart */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-5 grid grid-cols-3 gap-3">
-                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-                    <p className="text-[11px] font-bold text-slate-500">Incoming Requests</p>
-                    <p className="text-2xl font-black text-rose-600 mt-1">
+                  <div className="rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-4 shadow-xs bc-card-hover">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-[#9A9A9A]">
+                      Incoming Requests
+                    </p>
+                    <p className="text-2xl font-black text-[#8A0303] dark:text-[#A4161A] mt-1">
                       <CountUpNumber
-                        value={hospitalRequests.filter((r) => r.status !== 'fulfilled').length}
+                        value={hospitalRequests.filter((r) => r.status !== 'completed').length}
                       />
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-                    <p className="text-[11px] font-bold text-slate-500">Scheduled Donors</p>
+                  <div className="rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-4 shadow-xs bc-card-hover">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-[#9A9A9A]">
+                      Scheduled Donors
+                    </p>
                     <p className="text-2xl font-black text-emerald-600 mt-1">
                       <CountUpNumber value={scheduledDonors.length} />
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-                    <p className="text-[11px] font-bold text-slate-500">Today Donations</p>
+                  <div className="rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-4 shadow-xs bc-card-hover">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-[#9A9A9A]">
+                      Today Donations
+                    </p>
                     <p className="text-2xl font-black text-sky-600 mt-1">
                       <CountUpNumber value={todaysDonations.length} />
                     </p>
@@ -219,7 +212,7 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                 </div>
 
                 {/* Mini Stock Bar Chart */}
-                <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+                <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-4 shadow-xs">
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-xs font-black">Blood Stock Distribution</p>
                     <span className="text-[11px] text-slate-400">Units by group</span>
@@ -229,14 +222,14 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                       const heightPct = Math.max(10, Math.round((s.units / maxUnits) * 100));
                       const barColor =
                         s.level === 'Critical'
-                          ? 'bg-rose-500'
+                          ? 'bg-[#8A0303]'
                           : s.level === 'Low'
                             ? 'bg-amber-500'
                             : 'bg-emerald-500';
                       return (
                         <div key={s.group} className="flex flex-col items-center justify-end h-full gap-1">
                           <span className="text-[10px] font-bold">{s.units}</span>
-                          <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-t-md h-12 flex items-end overflow-hidden">
+                          <div className="w-full bg-slate-100 dark:bg-[#140708] rounded-t-md h-12 flex items-end overflow-hidden">
                             <div
                               className={`w-full rounded-t-md transition-all duration-500 ${barColor}`}
                               style={{ height: `${heightPct}%` }}
@@ -250,40 +243,56 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                 </div>
               </div>
 
-              {/* 8 Blood-Group Stock Cards with +/- Controls */}
-              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-black">Live Blood Stock Matrix</h2>
-                    <p className="text-xs text-slate-500">
-                      +/- changes sync instantly to Patient grid, Donor view, Map popup &amp; tabs
-                    </p>
-                  </div>
+              {/* 8 Blood-Group Stock Cards with Liquid Fill + Wave Motion */}
+              <div className="rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-5 shadow-xs space-y-4">
+                <div>
+                  <h2 className="text-base font-black">Live Blood Stock Matrix</h2>
+                  <p className="text-xs text-slate-500 dark:text-[#9A9A9A]">
+                    Updates sync instantly to Patient grid, Donor view, and this hospital&apos;s map marker
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   {hospitalStock.map((s) => {
-                    const barColor =
+                    const fillPct = Math.max(8, Math.min(92, Math.round((s.units / 16) * 100)));
+                    const liquidColor =
                       s.level === 'Critical'
-                        ? 'bg-rose-600'
+                        ? 'rgba(138, 3, 3, 0.22)'
                         : s.level === 'Low'
-                          ? 'bg-amber-500'
-                          : 'bg-emerald-600';
+                          ? 'rgba(217, 119, 6, 0.18)'
+                          : 'rgba(5, 150, 105, 0.16)';
                     const badgeClass =
                       s.level === 'Critical'
-                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                        ? 'bg-rose-100 text-[#8A0303] dark:bg-[#4A0006] dark:text-rose-200'
                         : s.level === 'Low'
                           ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
                           : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
-                    const fillPct = Math.min(100, Math.round((s.units / 16) * 100));
 
                     return (
                       <div
                         key={s.group}
-                        className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3"
+                        className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-[#2A0A0D] p-4 space-y-3 bc-card-hover bg-white dark:bg-[#140708]"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xl font-black font-mono text-rose-600">
+                        {/* Liquid Fill Wave */}
+                        <div
+                          className="absolute inset-x-0 bottom-0 pointer-events-none transition-all duration-700 ease-out overflow-hidden"
+                          style={{ height: `${fillPct}%`, backgroundColor: liquidColor }}
+                        >
+                          <svg
+                            viewBox="0 0 180 18"
+                            preserveAspectRatio="none"
+                            className="w-[200%] h-3 -mt-1.5 animate-bc-wave"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M0 9 Q 22 0 45 9 T 90 9 T 135 9 T 180 9 L 180 18 L 0 18 Z"
+                              fill={liquidColor}
+                            />
+                          </svg>
+                        </div>
+
+                        <div className="relative z-10 flex items-center justify-between">
+                          <span className="text-xl font-black font-mono text-[#8A0303] dark:text-[#A4161A]">
                             {s.group}
                           </span>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${badgeClass}`}>
@@ -291,20 +300,13 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                           </span>
                         </div>
 
-                        <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-500 ${barColor}`}
-                            style={{ width: `${fillPct}%` }}
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between">
+                        <div className="relative z-10 flex items-center justify-between pt-1">
                           <button
                             type="button"
                             disabled={isMutating || s.units <= 0}
                             onClick={() => void handleAdjustStock(s.group, s.units - 1)}
                             aria-label={`Decrease ${s.group}`}
-                            className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-40"
+                            className="min-w-[42px] min-h-[42px] rounded-xl bg-white/90 dark:bg-black/80 border border-slate-200 dark:border-[#2A0A0D] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#140708] cursor-pointer disabled:opacity-40"
                           >
                             <Minus className="w-4 h-4" />
                           </button>
@@ -318,7 +320,9 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                             className="text-center cursor-pointer"
                           >
                             <span className="text-2xl font-black">{s.units}</span>
-                            <span className="block text-[10px] text-slate-400">units</span>
+                            <span className="block text-[10px] text-slate-500 dark:text-[#9A9A9A]">
+                              units
+                            </span>
                           </button>
 
                           <button
@@ -326,12 +330,13 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                             disabled={isMutating}
                             onClick={() => void handleAdjustStock(s.group, s.units + 1)}
                             aria-label={`Increase ${s.group}`}
-                            className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="min-w-[42px] min-h-[42px] rounded-xl bg-white/90 dark:bg-black/80 border border-slate-200 dark:border-[#2A0A0D] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#140708] cursor-pointer"
                           >
                             <Plus className="w-4 h-4" />
                           </button>
                         </div>
-                        <p className="text-[10px] text-slate-400 text-center">
+
+                        <p className="relative z-10 text-[10px] text-slate-500 dark:text-[#9A9A9A] text-center">
                           Updated {formatRelativeTime(s.updatedAt)}
                         </p>
                       </div>
@@ -344,89 +349,108 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
 
           {/* Inbound Requests & Scheduled Donors */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
+            <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-5 shadow-xs space-y-3">
               <h2 className="text-base font-black flex items-center gap-2">
-                <Droplet className="w-4 h-4 text-rose-600 fill-rose-600" />
-                Blood Requests Queue
+                <Droplet className="w-4 h-4 text-[#8A0303] fill-[#8A0303]" />
+                Requests for {currentHospital.name}
               </h2>
-              <div className="space-y-3">
-                {hospitalRequests.map((req) => {
-                  const nextAction: { label: string; status: RequestStatus } | null =
-                    req.status === 'requested'
-                      ? { label: 'Assign / Match', status: 'donor_matched' }
-                      : req.status === 'donor_matched'
-                        ? { label: 'Donor On The Way', status: 'donor_on_the_way' }
-                        : req.status === 'donor_on_the_way'
-                          ? { label: 'Mark Donated', status: 'donated_at_hospital' }
-                          : req.status === 'donated_at_hospital'
-                            ? { label: 'Mark Fulfilled', status: 'fulfilled' }
-                            : null;
+              {hospitalRequests.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-[#9A9A9A] py-6 text-center">
+                  No active requests for {currentHospital.name} right now.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {hospitalRequests.map((req) => {
+                    const nextAction: { label: string; status: RequestStatus } | null =
+                      req.status === 'requested'
+                        ? { label: 'Accept Request', status: 'request_approved' }
+                        : req.status === 'hospital_notified'
+                          ? { label: 'Accept Request', status: 'request_approved' }
+                          : req.status === 'request_approved'
+                            ? { label: 'Mark On The Way', status: 'on_the_way' }
+                            : req.status === 'on_the_way'
+                              ? { label: 'Mark Completed', status: 'completed' }
+                              : null;
 
-                  return (
-                    <div
-                      key={req.id}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-mono font-bold">
-                            {req.requestIdDisplay}
-                          </span>
-                          <span className="text-xs font-black text-rose-600">
-                            {req.units}u {req.bloodGroup}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-100 dark:bg-slate-800 uppercase">
-                            {req.status.replace(/_/g, ' ')}
-                          </span>
+                    return (
+                      <div
+                        key={req.id}
+                        className="rounded-xl border border-slate-200 dark:border-[#2A0A0D] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-mono font-bold">
+                              {req.requestIdDisplay}
+                            </span>
+                            <span className="text-xs font-black text-[#8A0303] dark:text-[#A4161A]">
+                              {req.units}u {req.bloodGroup}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-100 dark:bg-[#140708] uppercase">
+                              {req.status.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <p className="text-sm font-extrabold mt-1">{req.patientName}</p>
+                          <p className="text-xs text-slate-500 dark:text-[#9A9A9A]">
+                            Phone: {req.patientPhone}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-[#9A9A9A]">
+                            Blood: {req.bloodGroup} • {req.units} units • {req.notes || 'No additional note'}
+                          </p>
                         </div>
-                        <p className="text-sm font-extrabold mt-1">
-                          {req.patientName} • {req.hospitalName}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {req.matchedDonorName
-                            ? `Donor: ${req.matchedDonorName} (${req.scheduledDonationTime || 'Confirmed'})`
-                            : 'Awaiting donor match'}
-                        </p>
+                        {nextAction ? (
+                          <div className="flex gap-2">
+                            {req.status !== 'completed' && req.status !== 'cancelled' && (
+                              <button
+                                type="button"
+                                disabled={isMutating}
+                                onClick={() => void updateRequestStatus(req.id, 'cancelled')}
+                                className="min-h-[42px] px-4 rounded-xl border border-slate-300 dark:border-[#2A0A0D] text-xs font-bold shrink-0 cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isMutating}
+                              onClick={() => void updateRequestStatus(req.id, nextAction.status)}
+                              className="min-h-[42px] px-4 rounded-xl bg-[#8A0303] hover:bg-[#A4161A] text-white text-xs font-bold shrink-0 cursor-pointer"
+                            >
+                              {nextAction.label}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#A4161A]">
+                            <CheckCircle2 className="w-4 h-4" />
+                            Completed
+                          </span>
+                        )}
                       </div>
-                      {nextAction ? (
-                        <button
-                          type="button"
-                          disabled={isMutating}
-                          onClick={() => void updateRequestStatus(req.id, nextAction.status)}
-                          className="min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-rose-600 hover:opacity-90 text-white text-xs font-bold shrink-0 cursor-pointer"
-                        >
-                          {nextAction.label}
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
-                          <CheckCircle2 className="w-4 h-4" />
-                          Fulfilled
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
+            <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-5 shadow-xs space-y-3">
               <h2 className="text-base font-black flex items-center gap-2">
                 <Users className="w-4 h-4 text-emerald-600" />
                 Scheduled Donors
               </h2>
               {scheduledDonors.length === 0 ? (
-                <p className="text-xs text-slate-500">No donors en route yet.</p>
+                <p className="text-xs text-slate-500 dark:text-[#9A9A9A]">
+                  No donors scheduled for this hospital yet.
+                </p>
               ) : (
                 <div className="space-y-2.5">
                   {scheduledDonors.map((r) => (
                     <div
                       key={r.id}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3"
+                      className="rounded-xl border border-slate-200 dark:border-[#2A0A0D] p-3"
                     >
                       <p className="text-xs font-extrabold">
                         {r.matchedDonorName} ({r.bloodGroup})
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-[#9A9A9A]">
                         For {r.requestIdDisplay} • {r.scheduledDonationTime}
                       </p>
                     </div>
@@ -445,19 +469,21 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
       />
 
       {urgentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
           <form
             onSubmit={handlePostUrgentNeed}
-            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-5 space-y-4 shadow-2xl"
           >
-            <h3 className="text-base font-black text-rose-600">Post Urgent Blood Need</h3>
+            <h3 className="text-base font-black text-[#8A0303] dark:text-[#A4161A]">
+              Post Urgent Blood Need
+            </h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold mb-1">Blood Group</label>
                 <select
                   value={urgentGroup}
                   onChange={(e) => setUrgentGroup(e.target.value as BloodGroup)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-black"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2A0A0D] bg-white dark:bg-[#140708] px-3 text-sm font-black"
                 >
                   {ALL_BLOOD_GROUPS.map((g) => (
                     <option key={g} value={g}>
@@ -474,7 +500,7 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                   max={10}
                   value={urgentUnits}
                   onChange={(e) => setUrgentUnits(Math.max(1, Number(e.target.value)))}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-bold"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2A0A0D] bg-white dark:bg-[#140708] px-3 text-sm font-bold"
                 />
               </div>
             </div>
@@ -484,21 +510,21 @@ export const HospitalView: React.FC<HospitalViewProps> = () => {
                 type="text"
                 value={urgentNote}
                 onChange={(e) => setUrgentNote(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2A0A0D] bg-white dark:bg-[#140708] px-3 text-sm"
               />
             </div>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setUrgentModalOpen(false)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2A0A0D] text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isMutating}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 text-white text-xs font-extrabold cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl bg-[#8A0303] hover:bg-[#A4161A] text-white text-xs font-extrabold cursor-pointer"
               >
                 Broadcast Urgent Need
               </button>

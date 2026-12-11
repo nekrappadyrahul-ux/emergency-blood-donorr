@@ -19,7 +19,7 @@ export const DonateOnBehalfModal: React.FC<DonateOnBehalfModalProps> = ({
     useBloodConnect();
 
   const openRequests = requests.filter(
-    (r) => r.status !== 'fulfilled' && r.status !== 'cancelled'
+    (r) => r.status !== 'completed' && r.status !== 'cancelled'
   );
 
   const [donorName, setDonorName] = useState('');

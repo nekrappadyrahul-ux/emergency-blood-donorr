@@ -1,3 +1,4 @@
+import { requireSupabase } from '../lib/supabase';
 import {
   AuthSession,
   BloodComponent,
@@ -11,117 +12,312 @@ import {
   RequestStatus,
   UrgencyLevel,
   User,
+  Hospital,
+  InventoryItem,
 } from '../types';
-import { createSeedStore } from '../data/initialData';
-import { ALL_BLOOD_GROUPS, computeDonorBadges, isDonorCompatible } from '../data/compatibility';
-import { calculateDistanceKm, resolveAreaCoordinates } from '../data/locations';
 
-export const DEMO_STORE_KEY = 'bloodconnect_demo_store_v2';
-export const AUTH_SESSION_KEY = 'bloodconnect_auth_session_v2';
+export const DEMO_STORE_KEY = 'bloodconnect_demo_store_v3';
+export const AUTH_SESSION_KEY = 'bloodconnect_auth_session_v3';
+export const LAST_HOSPITAL_KEY = 'bloodconnect_last_hospital_id';
 
-const wait = (ms?: number) => {
-  const duration = ms ?? Math.floor(300 + Math.random() * 350);
-  return new Promise<void>((resolve) => window.setTimeout(resolve, duration));
-};
-
-export function readDemoStoreSync(): DemoStore {
-  try {
-    const raw = localStorage.getItem(DEMO_STORE_KEY);
-    if (!raw) {
-      const seeded = createSeedStore();
-      localStorage.setItem(DEMO_STORE_KEY, JSON.stringify(seeded));
-      return seeded;
-    }
-    const parsed = JSON.parse(raw) as Partial<DemoStore>;
-    if (!parsed.hospitals || !parsed.donors || !parsed.bloodStock || !parsed.requests) {
-      const seeded = createSeedStore();
-      localStorage.setItem(DEMO_STORE_KEY, JSON.stringify(seeded));
-      return seeded;
-    }
-    return parsed as DemoStore;
-  } catch {
-    const seeded = createSeedStore();
-    localStorage.setItem(DEMO_STORE_KEY, JSON.stringify(seeded));
-    return seeded;
-  }
-}
-
-export function writeDemoStoreSync(next: DemoStore): DemoStore {
-  localStorage.setItem(DEMO_STORE_KEY, JSON.stringify(next));
-  return next;
-}
+const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 export function readSessionSync(): AuthSession | null {
   try {
-    const raw = localStorage.getItem(AUTH_SESSION_KEY);
+    const raw = sessionStorage.getItem(AUTH_SESSION_KEY);
     return raw ? (JSON.parse(raw) as AuthSession) : null;
   } catch {
     return null;
   }
 }
 
-export function writeSessionSync(session: AuthSession | null): void {
-  if (!session) {
-    localStorage.removeItem(AUTH_SESSION_KEY);
-    return;
-  }
-  localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+export function readDemoStoreSync(): DemoStore {
+  return emptyStore();
 }
 
-function makeNotif(
-  partial: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>
-): NotificationItem {
+export function writeSessionSync(session: AuthSession | null): void {
+  if (!session) sessionStorage.removeItem(AUTH_SESSION_KEY);
+  else sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+}
+
+export function readLastHospitalId(): string {
+  try {
+    return localStorage.getItem(LAST_HOSPITAL_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeLastHospitalId(hospitalId: string): void {
+  try {
+    localStorage.setItem(LAST_HOSPITAL_KEY, hospitalId);
+  } catch {
+    // ignore
+  }
+}
+
+function emptyStore(): DemoStore {
   return {
-    ...partial,
-    id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toISOString(),
-    read: false,
+    users: [],
+    donors: [],
+    patients: [],
+    hospitals: [],
+    bloodStock: [],
+    requests: [],
+    donations: [],
+    notifications: [],
+    liveEvents: [],
   };
 }
 
+function mapHospital(row: Record<string, unknown>): Hospital {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id || ''),
+    email: String(row.email || ''),
+    name: String(row.name),
+    address: String(row.address || ''),
+    city: String(row.city || ''),
+    phone: String(row.phone || ''),
+    latitude: Number(row.latitude || 0),
+    longitude: Number(row.longitude || 0),
+    verified: Boolean(row.verified),
+  };
+}
+
+function mapRequest(row: Record<string, unknown>): BloodRequest {
+  const statusMap: Record<string, RequestStatus> = {
+    requested: 'requested',
+    hospital_notified: 'hospital_notified',
+    request_approved: 'request_approved',
+    on_the_way: 'on_the_way',
+    completed: 'completed',
+    cancelled: 'cancelled',
+  };
+  return {
+    id: String(row.id),
+    requestIdDisplay: String(row.request_id_display),
+    patientId: String(row.patient_id),
+    patientName: String(row.patient_name),
+    patientPhone: String(row.patient_phone),
+    hospitalId: String(row.hospital_id),
+    hospitalName: String(row.hospital_name),
+    bloodGroup: String(row.blood_group) as BloodGroup,
+    component: String(row.component) as BloodComponent,
+    units: Number(row.units),
+    urgency: String(row.urgency) as UrgencyLevel,
+    status: statusMap[String(row.status)] || 'requested',
+    location: String(row.location || ''),
+    city: String(row.location || ''),
+    latitude: Number(row.latitude || 0),
+    longitude: Number(row.longitude || 0),
+    distanceKm: Number(row.distance_km || 0),
+    requiredByTime: String(row.required_by_time || ''),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    matchedDonorId: row.matched_donor_id ? String(row.matched_donor_id) : undefined,
+    matchedDonorName: row.matched_donor_name ? String(row.matched_donor_name) : undefined,
+    donorAcceptedAt: row.donor_accepted_at ? String(row.donor_accepted_at) : undefined,
+    hospitalConfirmedAt: row.hospital_confirmed_at ? String(row.hospital_confirmed_at) : undefined,
+    notes: row.notes ? String(row.notes) : undefined,
+  };
+}
+
+function mapNotification(row: Record<string, unknown>): NotificationItem {
+  return {
+    id: String(row.id),
+    targetRole: String(row.target_role) as NotificationItem['targetRole'],
+    targetUserId: row.target_user_id ? String(row.target_user_id) : undefined,
+    category: 'request_matched',
+    title: String(row.title),
+    message: String(row.message),
+    timestamp: String(row.created_at),
+    read: Boolean(row.read),
+    requestId: row.request_id ? String(row.request_id) : undefined,
+    urgency: String(row.urgency) === 'emergency' ? 'emergency' : 'normal',
+  };
+}
+
+async function fetchStore(): Promise<DemoStore> {
+  const supabase = requireSupabase();
+  const auth = await supabase.auth.getSession();
+  const authUser = auth.data.session?.user;
+  const store = emptyStore();
+
+  const [hospitalsRes, inventoryRes] = await Promise.all([
+    supabase
+      .from('hospitals')
+      .select('*')
+      .eq('verified', true)
+      .order('name'),
+    supabase
+      .from('inventory')
+      .select('*')
+      .order('hospital_id'),
+  ]);
+
+  if (hospitalsRes.error) throw hospitalsRes.error;
+  if (inventoryRes.error) throw inventoryRes.error;
+
+  store.hospitals = (hospitalsRes.data || []).map((row) => mapHospital(row));
+  store.bloodStock = (inventoryRes.data || []).map((row) => ({
+    id: String(row.id),
+    hospitalId: String(row.hospital_id),
+    bloodGroup: String(row.blood_group) as BloodGroup,
+    component: String(row.component) as BloodComponent,
+    units: Number(row.units),
+    updatedAt: String(row.updated_at),
+  }));
+
+  if (!authUser) return store;
+
+  const [userRes, requestRes, notificationRes] = await Promise.all([
+    supabase.from('users').select('*').eq('id', authUser.id).maybeSingle(),
+    supabase
+      .from('blood_requests')
+      .select('*')
+      .or(`patient_id.eq.${authUser.id}`)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('notifications')
+      .select('*')
+      .or(`target_user_id.eq.${authUser.id},target_user_id.is.null`)
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
+
+  if (userRes.error) throw userRes.error;
+  if (requestRes.error) throw requestRes.error;
+  if (notificationRes.error) throw notificationRes.error;
+
+  if (userRes.data) {
+    const row = userRes.data;
+    const user: User = {
+      id: String(row.id),
+      name: String(row.name || ''),
+      phone: String(row.phone || ''),
+      bloodGroup: (row.blood_group || 'O+') as BloodGroup,
+      age: row.age ? Number(row.age) : undefined,
+      city: String(row.city || ''),
+      latitude: Number(row.latitude || 0),
+      longitude: Number(row.longitude || 0),
+      availableToDonate: false,
+      verified: Boolean(row.verified),
+      createdAt: String(row.created_at),
+    };
+    store.users = [user];
+    store.patients = [{
+      userId: user.id,
+      name: user.name,
+      phone: user.phone,
+      bloodGroup: user.bloodGroup,
+      city: user.city,
+      latitude: user.latitude,
+      longitude: user.longitude,
+      age: user.age,
+    }];
+  }
+
+  store.requests = (requestRes.data || []).map((row) => mapRequest(row));
+  store.notifications = (notificationRes.data || []).map((row) => mapNotification(row));
+
+  const hospitalMatch = store.hospitals.find((h) => h.userId === authUser.id);
+  if (hospitalMatch) {
+    const { data: hospitalRequests, error: hospitalRequestError } = await supabase
+      .from('blood_requests')
+      .select('*')
+      .eq('hospital_id', hospitalMatch.id)
+      .order('created_at', { ascending: false });
+    if (hospitalRequestError) throw hospitalRequestError;
+    store.requests = (hospitalRequests || []).map((row) => mapRequest(row));
+  }
+
+  return store;
+}
+
 export const demoApi = {
-  async fetchStore(): Promise<DemoStore> {
-    await wait(320);
-    return readDemoStoreSync();
+  async logout(): Promise<void> {
+    const supabase = requireSupabase();
+    await supabase.auth.signOut();
+    writeSessionSync(null);
   },
 
-  async resetDemoData(): Promise<DemoStore> {
-    await wait(350);
-    const seeded = createSeedStore();
-    writeDemoStoreSync(seeded);
-    return seeded;
+  async fetchStore(): Promise<DemoStore> {
+    await wait(100);
+    return fetchStore();
+  },
+
+  async subscribeToStore(onChange: (store: DemoStore) => void): Promise<() => void> {
+    const supabase = requireSupabase();
+    const channel = supabase
+      .channel('bloodconnect-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'blood_requests' },
+        () => void fetchStore().then(onChange).catch(() => undefined)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications' },
+        () => void fetchStore().then(onChange).catch(() => undefined)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'inventory' },
+        () => void fetchStore().then(onChange).catch(() => undefined)
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  },
+
+  async sendIndividualOtp(phone10: string): Promise<void> {
+    const supabase = requireSupabase();
+    await wait(200);
+    const phone = `+91${phone10}`;
+    const { error } = await supabase.auth.signInWithOtp({ phone });
+    if (error) throw error;
+  },
+
+  async verifyIndividualOtp(phone10: string, token: string): Promise<void> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.verifyOtp({
+      phone: `+91${phone10}`,
+      token,
+      type: 'sms',
+    });
+    if (error) throw error;
   },
 
   async checkPhoneRegistered(phone10: string): Promise<{ exists: boolean; user?: User }> {
-    await wait(300);
-    const normalized = `+91 ${phone10.slice(0, 5)} ${phone10.slice(5)}`;
-    const store = readDemoStoreSync();
-    const existing = store.users.find(
-      (u) => u.phone.replace(/\D/g, '').slice(-10) === phone10
-    );
-    if (existing) {
-      return { exists: true, user: existing };
-    }
-    const existingDonor = store.donors.find(
-      (d) => d.phone.replace(/\D/g, '').slice(-10) === phone10
-    );
-    if (existingDonor) {
-      const migratedUser: User = {
-        id: existingDonor.userId,
-        name: existingDonor.name,
-        phone: normalized,
-        bloodGroup: existingDonor.bloodGroup,
-        age: existingDonor.age ?? 26,
-        city: existingDonor.city,
-        latitude: existingDonor.latitude,
-        longitude: existingDonor.longitude,
-        availableToDonate: existingDonor.available,
-        verified: true,
-        createdAt: new Date().toISOString(),
-      };
-      return { exists: true, user: migratedUser };
-    }
-    return { exists: false };
+    const supabase = requireSupabase();
+    const authUser = (await supabase.auth.getSession()).data.session?.user;
+    if (!authUser) return { exists: false };
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', authUser.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return { exists: false };
+    return {
+      exists: true,
+      user: {
+        id: String(data.id),
+        name: String(data.name || ''),
+        phone: String(data.phone || `+91${phone10}`),
+        bloodGroup: String(data.blood_group || 'O+') as BloodGroup,
+        age: data.age ? Number(data.age) : undefined,
+        city: String(data.city || ''),
+        latitude: Number(data.latitude || 0),
+        longitude: Number(data.longitude || 0),
+        availableToDonate: false,
+        verified: Boolean(data.verified),
+        createdAt: String(data.created_at),
+      },
+    };
   },
 
   async completeIndividualAuth(params: {
@@ -134,74 +330,44 @@ export const demoApi = {
     longitude?: number;
     availableToDonate?: boolean;
   }): Promise<{ store: DemoStore; user: User; session: AuthSession }> {
-    await wait(420);
-    const store = readDemoStoreSync();
-    const formattedPhone = `+91 ${params.phone10.slice(0, 5)} ${params.phone10.slice(5)}`;
-    let user = store.users.find(
-      (u) => u.phone.replace(/\D/g, '').slice(-10) === params.phone10
-    );
+    const supabase = requireSupabase();
+    const authUser = (await supabase.auth.getSession()).data.session?.user;
+    if (!authUser) throw new Error('Phone verification is required.');
 
-    if (!user) {
-      const coords = params.latitude && params.longitude
-        ? { city: params.city || 'Bengaluru', latitude: params.latitude, longitude: params.longitude }
-        : resolveAreaCoordinates(params.city || 'Puttur');
+    const phone = `+91${params.phone10}`;
+    const payload = {
+      id: authUser.id,
+      name: params.name?.trim() || '',
+      phone,
+      blood_group: params.bloodGroup,
+      age: params.age,
+      city: params.city?.trim() || null,
+      latitude: params.latitude ?? null,
+      longitude: params.longitude ?? null,
+      role: 'patient',
+      verified: true,
+      updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await supabase
+      .from('users')
+      .upsert(payload, { onConflict: 'id' })
+      .select('*')
+      .single();
+    if (error) throw error;
 
-      const newUserId = `user-${Date.now()}`;
-      user = {
-        id: newUserId,
-        name: (params.name || 'BloodConnect User').trim(),
-        phone: formattedPhone,
-        bloodGroup: params.bloodGroup || 'O+',
-        age: params.age || 26,
-        city: coords.city,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        availableToDonate: params.availableToDonate ?? true,
-        verified: true,
-        createdAt: new Date().toISOString(),
-      };
-      store.users = [user, ...store.users];
-      store.patients = [
-        {
-          userId: newUserId,
-          name: user.name,
-          phone: user.phone,
-          bloodGroup: user.bloodGroup,
-          city: user.city,
-          latitude: user.latitude,
-          longitude: user.longitude,
-          age: user.age,
-        },
-        ...store.patients,
-      ];
-    }
-
-    const existingDonorIdx = store.donors.findIndex(
-      (d) => d.userId === user!.id || d.phone.replace(/\D/g, '').slice(-10) === params.phone10
-    );
-    if (existingDonorIdx === -1) {
-      const newDonor: DonorProfile = {
-        userId: user.id,
-        name: user.name,
-        phone: user.phone,
-        bloodGroup: user.bloodGroup,
-        age: user.age,
-        available: user.availableToDonate,
-        location: user.city,
-        city: user.city,
-        latitude: user.latitude,
-        longitude: user.longitude,
-        distanceKm: 1.5,
-        lastDonationDate: '',
-        totalDonations: 0,
-        verified: true,
-        badges: [],
-      };
-      store.donors = [newDonor, ...store.donors];
-    }
-
-    writeDemoStoreSync(store);
-
+    const user: User = {
+      id: String(data.id),
+      name: String(data.name || ''),
+      phone: String(data.phone || phone),
+      bloodGroup: String(data.blood_group || params.bloodGroup || 'O+') as BloodGroup,
+      age: data.age ? Number(data.age) : params.age,
+      city: String(data.city || params.city || ''),
+      latitude: Number(data.latitude || params.latitude || 0),
+      longitude: Number(data.longitude || params.longitude || 0),
+      availableToDonate: false,
+      verified: true,
+      createdAt: String(data.created_at || new Date().toISOString()),
+    };
     const session: AuthSession = {
       mode: 'individual',
       activeRole: 'patient',
@@ -210,41 +376,48 @@ export const demoApi = {
       signedInAt: new Date().toISOString(),
     };
     writeSessionSync(session);
-    return { store, user, session };
+    return { store: await fetchStore(), user, session };
   },
 
   async loginHospital(params: {
-    emailOrId: string;
+    hospitalId: string;
     password: string;
   }): Promise<{ store: DemoStore; session: AuthSession; hospitalId: string }> {
-    await wait(450);
-    const store = readDemoStoreSync();
-    const q = params.emailOrId.trim().toLowerCase();
-    const matchedHospital =
-      store.hospitals.find(
-        (h) => h.email.toLowerCase() === q || h.id.toLowerCase() === q
-      ) || (q === 'hospital@demo.com' ? store.hospitals[0] : undefined);
+    const supabase = requireSupabase();
+    const { data: hospital, error: hospitalError } = await supabase
+      .from('hospitals')
+      .select('*')
+      .eq('id', params.hospitalId)
+      .eq('verified', true)
+      .maybeSingle();
+    if (hospitalError) throw hospitalError;
+    if (!hospital) throw new Error('Please select a verified hospital.');
 
-    if (!matchedHospital || params.password !== 'demo123') {
-      throw new Error('Invalid hospital credentials. Use hospital@demo.com / demo123.');
-    }
+    const email = String(hospital.email || '');
+    if (!email) throw new Error('This hospital has no configured login account.');
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password: params.password,
+    });
+    if (error) throw new Error('Incorrect hospital password.');
 
+    writeLastHospitalId(hospital.id);
     const session: AuthSession = {
       mode: 'hospital',
       activeRole: 'hospital',
-      userId: matchedHospital.userId,
-      hospitalId: matchedHospital.id,
-      email: matchedHospital.email,
+      userId: hospital.user_id,
+      hospitalId: hospital.id,
+      email,
       signedInAt: new Date().toISOString(),
     };
     writeSessionSync(session);
-    return { store, session, hospitalId: matchedHospital.id };
+    return { store: await fetchStore(), session, hospitalId: hospital.id };
   },
 
   async switchHospital(hospitalId: string, session: AuthSession): Promise<AuthSession> {
-    await wait(300);
-    const next: AuthSession = { ...session, hospitalId };
+    const next = { ...session, hospitalId };
     writeSessionSync(next);
+    writeLastHospitalId(hospitalId);
     return next;
   },
 
@@ -255,58 +428,28 @@ export const demoApi = {
     component?: BloodComponent;
     broadcast?: boolean;
   }): Promise<{ store: DemoStore; notification: NotificationItem }> {
-    await wait(350);
-    const store = readDemoStoreSync();
-    const hospital = store.hospitals.find((h) => h.id === params.hospitalId) ?? store.hospitals[0];
-    const comp = params.component ?? 'Red Blood Cells';
+    const supabase = requireSupabase();
+    const component = params.component || 'Red Blood Cells';
     const safeUnits = Math.max(0, params.units);
-    const nowIso = new Date().toISOString();
+    const { error } = await supabase
+      .from('inventory')
+      .update({ units: safeUnits, updated_at: new Date().toISOString() })
+      .eq('hospital_id', params.hospitalId)
+      .eq('blood_group', params.bloodGroup)
+      .eq('component', component);
+    if (error) throw error;
 
-    const idx = store.bloodStock.findIndex(
-      (i) => i.hospitalId === hospital.id && i.bloodGroup === params.bloodGroup && i.component === comp
-    );
-    if (idx >= 0) {
-      store.bloodStock[idx] = { ...store.bloodStock[idx], units: safeUnits, updatedAt: nowIso };
-    } else {
-      store.bloodStock.push({
-        id: `inv-${Date.now()}`,
-        hospitalId: hospital.id,
-        bloodGroup: params.bloodGroup,
-        component: comp,
-        units: safeUnits,
-        updatedAt: nowIso,
-      });
-    }
-
-    const notification = makeNotif({
+    const store = await fetchStore();
+    const notification: NotificationItem = {
+      id: `stock-${Date.now()}`,
       targetRole: 'all',
       category: 'stock_update',
-      title: params.broadcast ? 'Blood Stock Available' : 'Hospital Stock Updated',
-      message: `${hospital.name} now has ${safeUnits} units ${params.bloodGroup}`,
-      hospitalId: hospital.id,
-      urgency: 'normal',
-      navigateTo: { role: 'patient', tab: 'blood-types' },
-    });
-
-    store.notifications = [notification, ...store.notifications];
-    store.liveEvents = [
-      {
-        id: `evt-${Date.now()}`,
-        type: 'stock_update',
-        title: `${hospital.name}: ${safeUnits}u ${params.bloodGroup}`,
-        description: `${hospital.city} stock updated to ${safeUnits} units`,
-        hospitalId: hospital.id,
-        hospitalName: hospital.name,
-        bloodGroup: params.bloodGroup,
-        city: hospital.city,
-        latitude: hospital.latitude,
-        longitude: hospital.longitude,
-        createdAt: nowIso,
-      },
-      ...store.liveEvents.slice(0, 24),
-    ];
-
-    writeDemoStoreSync(store);
+      title: 'Hospital Stock Updated',
+      message: `${params.units} units ${params.bloodGroup} available.`,
+      timestamp: new Date().toISOString(),
+      read: false,
+      hospitalId: params.hospitalId,
+    };
     return { store, notification };
   },
 
@@ -321,237 +464,95 @@ export const demoApi = {
     requiredByTime: string;
     component?: BloodComponent;
     notes?: string;
-    isHospitalUrgentNeed?: boolean;
   }): Promise<{ store: DemoStore; request: BloodRequest; notification: NotificationItem }> {
-    await wait(520);
-    const store = readDemoStoreSync();
-    const hospital = store.hospitals.find((h) => h.id === params.hospitalId) ?? store.hospitals[0];
-    const randomNum = Math.floor(1100 + Math.random() * 8800);
-    const nowIso = new Date().toISOString();
-
-    const request: BloodRequest = {
-      id: `req-${Date.now()}`,
-      requestIdDisplay: `BC${randomNum}`,
-      patientId: params.patientId,
-      patientName: params.patientName.trim(),
-      patientPhone: params.patientPhone,
-      hospitalId: hospital.id,
-      hospitalName: hospital.name,
-      bloodGroup: params.bloodGroup,
-      component: params.component ?? 'Red Blood Cells',
-      units: Math.max(1, params.units),
-      urgency: params.urgency,
-      status: 'requested',
-      location: hospital.address,
-      city: hospital.city,
-      latitude: hospital.latitude + (Math.random() - 0.5) * 0.015,
-      longitude: hospital.longitude + (Math.random() - 0.5) * 0.015,
-      distanceKm: hospital.distanceKm ?? 2.5,
-      requiredByTime: params.requiredByTime,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      notes: params.notes,
-      isHospitalUrgentNeed: params.isHospitalUrgentNeed,
-    };
-
-    store.requests = [request, ...store.requests];
-
-    const compatibleCount = store.donors.filter(
-      (d) => d.available && isDonorCompatible(d.bloodGroup, request.bloodGroup)
-    ).length;
-
-    const notification = makeNotif({
-      targetRole: 'donor',
-      category: 'urgent_need',
-      title:
-        params.isHospitalUrgentNeed
-          ? `Hospital Urgent Need: ${request.units}u ${request.bloodGroup}`
-          : `${request.urgency} ${request.bloodGroup} Request (${request.requestIdDisplay})`,
-      message: `${hospital.name} needs ${request.units} units ${request.bloodGroup} (${compatibleCount} compatible donors notified).`,
-      requestId: request.id,
-      hospitalId: hospital.id,
-      urgency: request.urgency === 'Normal' ? 'normal' : 'emergency',
-      navigateTo: { role: 'donor', tab: 'home' },
+    const supabase = requireSupabase();
+    const { data, error } = await supabase.rpc('create_patient_blood_request', {
+      p_blood_group: params.bloodGroup,
+      p_units: params.units,
+      p_hospital_id: params.hospitalId,
+      p_urgency: params.urgency,
+      p_required_by_time: params.requiredByTime,
+      p_notes: params.notes || null,
     });
-
-    store.notifications = [notification, ...store.notifications];
-    store.liveEvents = [
-      {
-        id: `evt-${Date.now()}`,
-        type: 'urgent_request',
-        title: `${request.urgency}: ${request.units}u ${request.bloodGroup} needed`,
-        description: `${hospital.name}, ${hospital.city}`,
-        hospitalId: hospital.id,
-        hospitalName: hospital.name,
-        requestId: request.id,
-        bloodGroup: request.bloodGroup,
-        city: hospital.city,
-        latitude: request.latitude,
-        longitude: request.longitude,
-        createdAt: nowIso,
-      },
-      ...store.liveEvents.slice(0, 24),
-    ];
-
-    writeDemoStoreSync(store);
-    return { store, request, notification };
-  },
-
-  async acceptRequestAsDonor(params: {
-    requestId: string;
-    donorId: string;
-    hospitalId?: string;
-    scheduledTime?: string;
-  }): Promise<{ store: DemoStore; notification: NotificationItem }> {
-    await wait(450);
-    const store = readDemoStoreSync();
-    const donor = store.donors.find((d) => d.userId === params.donorId) ?? store.donors[0];
-    const reqIdx = store.requests.findIndex((r) => r.id === params.requestId);
-    if (reqIdx === -1) throw new Error('Request not found.');
-
-    const nowIso = new Date().toISOString();
-    const targetHosp =
-      store.hospitals.find((h) => h.id === (params.hospitalId || store.requests[reqIdx].hospitalId)) ??
-      store.hospitals[0];
-
-    store.requests[reqIdx] = {
-      ...store.requests[reqIdx],
-      status: 'donor_matched',
-      hospitalId: targetHosp.id,
-      hospitalName: targetHosp.name,
-      matchedDonorId: donor.userId,
-      matchedDonorName: donor.name,
-      matchedDonorPhone: donor.phone,
-      matchedDonorLat: donor.latitude,
-      matchedDonorLng: donor.longitude,
-      scheduledDonationTime: params.scheduledTime || 'Within 1 hour',
-      donorAcceptedAt: nowIso,
-      updatedAt: nowIso,
-    };
-
-    const notification = makeNotif({
-      targetRole: 'patient',
+    if (error) throw error;
+    const request = mapRequest(data as unknown as Record<string, unknown>);
+    const store = await fetchStore();
+    const notification: NotificationItem = {
+      id: `request-${request.id}`,
+      targetRole: 'hospital',
       category: 'request_matched',
-      title: `Donor Matched (${store.requests[reqIdx].requestIdDisplay})`,
-      message: `${donor.name} (${donor.bloodGroup}) accepted to donate at ${targetHosp.name} (${params.scheduledTime || 'Soon'}).`,
-      requestId: params.requestId,
-      hospitalId: targetHosp.id,
+      title: 'Emergency Blood Request Submitted',
+      message: `${request.units} units ${request.bloodGroup} sent to ${request.hospitalName}.`,
+      timestamp: new Date().toISOString(),
+      read: false,
+      requestId: request.id,
+      hospitalId: request.hospitalId,
       urgency: 'emergency',
-      navigateTo: { role: 'patient', tab: 'activity' },
-    });
-
-    store.notifications = [notification, ...store.notifications];
-    store.liveEvents = [
-      {
-        id: `evt-${Date.now()}`,
-        type: 'request_matched',
-        title: `${donor.name} matched ${store.requests[reqIdx].requestIdDisplay}`,
-        description: `Heading to ${targetHosp.name}`,
-        donorName: donor.name,
-        hospitalId: targetHosp.id,
-        hospitalName: targetHosp.name,
-        requestId: params.requestId,
-        bloodGroup: donor.bloodGroup,
-        city: targetHosp.city,
-        latitude: donor.latitude,
-        longitude: donor.longitude,
-        createdAt: nowIso,
-      },
-      ...store.liveEvents.slice(0, 24),
-    ];
-
-    writeDemoStoreSync(store);
-    return { store, notification };
+    };
+    return { store, request, notification };
   },
 
   async updateRequestStatus(params: {
     requestId: string;
     status: RequestStatus;
   }): Promise<{ store: DemoStore; notification: NotificationItem }> {
-    await wait(400);
-    const store = readDemoStoreSync();
-    const idx = store.requests.findIndex((r) => r.id === params.requestId);
-    if (idx === -1) throw new Error('Request not found.');
-
-    const req = store.requests[idx];
-    const nowIso = new Date().toISOString();
-    const updated: BloodRequest = {
-      ...req,
-      status: params.status,
-      updatedAt: nowIso,
-      ...(params.status === 'donor_on_the_way' ? { donorOnWayAt: nowIso } : {}),
-      ...(params.status === 'donated_at_hospital' ? { donatedAtHospitalAt: nowIso } : {}),
-      ...(params.status === 'fulfilled' ? { hospitalConfirmedAt: nowIso } : {}),
-    };
-    store.requests[idx] = updated;
-
-    if (params.status === 'donated_at_hospital' || params.status === 'fulfilled') {
-      if (req.matchedDonorId) {
-        store.donors = store.donors.map((d) => {
-          if (d.userId !== req.matchedDonorId) return d;
-          const total = d.totalDonations + (params.status === 'donated_at_hospital' ? 1 : 0);
-          return {
-            ...d,
-            totalDonations: total,
-            lastDonationDate: nowIso.slice(0, 10),
-            badges: computeDonorBadges(total),
-          };
-        });
-      }
-      if (params.status === 'donated_at_hospital') {
-        const hospital = store.hospitals.find((h) => h.id === req.hospitalId) ?? store.hospitals[0];
-        const donation: DonationRecord = {
-          id: `don-${Date.now()}`,
-          donorId: req.matchedDonorId,
-          donorName: req.matchedDonorName || 'Verified Donor',
-          donorPhone: req.matchedDonorPhone,
-          bloodGroup: req.bloodGroup,
-          units: req.units,
-          hospitalId: hospital.id,
-          hospitalName: hospital.name,
-          city: hospital.city,
-          latitude: hospital.latitude,
-          longitude: hospital.longitude,
-          donatedAt: nowIso,
-          linkedRequestId: req.id,
-          registeredByRole: 'hospital',
-          note: `Donated for request ${req.requestIdDisplay}`,
+    const supabase = requireSupabase();
+    if (params.status === 'cancelled') {
+      const patientCancel = await supabase.rpc('cancel_blood_request', {
+        p_request_id: params.requestId,
+      });
+      if (!patientCancel.error) {
+        const store = await fetchStore();
+        return {
+          store,
+          notification: {
+            id: `status-${Date.now()}`,
+            targetRole: 'all',
+            category: 'request_matched',
+            title: 'Blood Request Cancelled',
+            message: 'The request was cancelled.',
+            timestamp: new Date().toISOString(),
+            read: false,
+            requestId: params.requestId,
+          },
         };
-        store.donations = [donation, ...store.donations];
       }
     }
-
-    const statusLabelMap: Record<RequestStatus, string> = {
-      requested: 'Requested',
-      donor_matched: 'Donor Matched',
-      donor_on_the_way: 'Donor On The Way',
-      donated_at_hospital: 'Donated at Hospital',
-      fulfilled: 'Fulfilled',
-      cancelled: 'Cancelled',
-    };
-
-    const notification = makeNotif({
-      targetRole: 'all',
-      category:
-        params.status === 'donor_on_the_way'
-          ? 'donor_on_the_way'
-          : params.status === 'fulfilled' || params.status === 'donated_at_hospital'
-            ? 'donation_completed'
-            : 'request_matched',
-      title: `${req.requestIdDisplay}: ${statusLabelMap[params.status]}`,
-      message: `${req.hospitalName} updated request ${req.requestIdDisplay} (${req.bloodGroup}) to ${statusLabelMap[params.status]}.`,
-      requestId: req.id,
-      hospitalId: req.hospitalId,
-      urgency: params.status === 'fulfilled' ? 'normal' : 'emergency',
-      navigateTo: { role: 'patient', tab: 'activity' },
+    const dbStatus =
+      params.status === 'requested'
+        ? 'hospital_notified'
+        : params.status === 'completed'
+          ? 'completed'
+          : params.status;
+    const { error } = await supabase.rpc('update_blood_request_status', {
+      p_request_id: params.requestId,
+      p_status: dbStatus,
     });
-
-    store.notifications = [notification, ...store.notifications];
-    writeDemoStoreSync(store);
+    if (error) throw error;
+    const store = await fetchStore();
+    const notification: NotificationItem = {
+      id: `status-${Date.now()}`,
+      targetRole: 'all',
+      category: 'request_matched',
+      title: 'Blood Request Updated',
+      message: 'The selected hospital updated the request status.',
+      timestamp: new Date().toISOString(),
+      read: false,
+      requestId: params.requestId,
+    };
     return { store, notification };
   },
 
-  async registerExternalDonation(params: {
+  async acceptRequestAsDonor(_params: {
+    requestId: string;
+    donorId: string;
+    hospitalId?: string;
+    scheduledTime?: string;
+  }): Promise<{ store: DemoStore; notification: NotificationItem }> {
+    throw new Error('Donor acceptance requires a configured donor account.');
+  },
+
+  async registerExternalDonation(_params: {
     donorName: string;
     donorPhone: string;
     bloodGroup: BloodGroup;
@@ -560,359 +561,55 @@ export const demoApi = {
     linkedRequestId?: string;
     onBehalfOfPatientName: string;
     note?: string;
-  }): Promise<{ store: DemoStore; donation: DonationRecord; notification: NotificationItem }> {
-    await wait(500);
-    const store = readDemoStoreSync();
-    const hospital = store.hospitals.find((h) => h.id === params.hospitalId) ?? store.hospitals[0];
-    const nowIso = new Date().toISOString();
-
-    const donation: DonationRecord = {
-      id: `don-${Date.now()}`,
-      donorName: params.donorName.trim(),
-      donorPhone: params.donorPhone.trim(),
-      bloodGroup: params.bloodGroup,
-      units: Math.max(1, params.units),
-      hospitalId: hospital.id,
-      hospitalName: hospital.name,
-      city: hospital.city,
-      latitude: hospital.latitude + (Math.random() - 0.5) * 0.01,
-      longitude: hospital.longitude + (Math.random() - 0.5) * 0.01,
-      donatedAt: nowIso,
-      linkedRequestId: params.linkedRequestId || undefined,
-      registeredByRole: 'patient',
-      onBehalfOfPatientName: params.onBehalfOfPatientName,
-      isLiveNow: true,
-      note: params.note || `Family/friend donation on behalf of ${params.onBehalfOfPatientName}`,
-    };
-
-    store.donations = [donation, ...store.donations];
-
-    // Update linked request if provided
-    if (params.linkedRequestId) {
-      store.requests = store.requests.map((r) =>
-        r.id === params.linkedRequestId
-          ? {
-              ...r,
-              status: 'donated_at_hospital',
-              matchedDonorName: donation.donorName,
-              matchedDonorPhone: donation.donorPhone,
-              matchedDonorLat: donation.latitude,
-              matchedDonorLng: donation.longitude,
-              donatedAtHospitalAt: nowIso,
-              updatedAt: nowIso,
-            }
-          : r
-      );
-    }
-
-    // Increment hospital stock by donated units
-    const stockIdx = store.bloodStock.findIndex(
-      (i) => i.hospitalId === hospital.id && i.bloodGroup === params.bloodGroup && i.component === 'Red Blood Cells'
-    );
-    if (stockIdx >= 0) {
-      store.bloodStock[stockIdx] = {
-        ...store.bloodStock[stockIdx],
-        units: store.bloodStock[stockIdx].units + donation.units,
-        updatedAt: nowIso,
-      };
-    }
-
-    const notification = makeNotif({
-      targetRole: 'all',
-      category: 'donation_completed',
-      title: `New Donation Registered (${donation.bloodGroup})`,
-      message: `${donation.donorName} is donating ${donation.units}u ${donation.bloodGroup} at ${hospital.name} on behalf of ${params.onBehalfOfPatientName}.`,
-      hospitalId: hospital.id,
-      requestId: params.linkedRequestId,
-      urgency: 'normal',
-      navigateTo: { role: 'donor', tab: 'activity' },
-    });
-
-    store.notifications = [notification, ...store.notifications];
-    store.liveEvents = [
-      {
-        id: `evt-${Date.now()}`,
-        type: 'donating_now',
-        title: `${donation.donorName} (${donation.bloodGroup}) donating in ${hospital.city}`,
-        description: `Registered via Patient mode at ${hospital.name}`,
-        donorName: donation.donorName,
-        hospitalId: hospital.id,
-        hospitalName: hospital.name,
-        bloodGroup: donation.bloodGroup,
-        city: hospital.city,
-        latitude: donation.latitude,
-        longitude: donation.longitude,
-        createdAt: nowIso,
-      },
-      ...store.liveEvents.slice(0, 24),
-    ];
-
-    writeDemoStoreSync(store);
-    return { store, donation, notification };
+  }): Promise<{ store: DemoStore; notification: NotificationItem }> {
+    throw new Error('External donations are not configured.');
   },
 
-  async startLiveDonation(params: {
+  async startLiveDonation(_params: {
     donorId: string;
     city: string;
     hospitalId?: string;
   }): Promise<{ store: DemoStore; notification: NotificationItem }> {
-    await wait(420);
-    const store = readDemoStoreSync();
-    const donor = store.donors.find((d) => d.userId === params.donorId) ?? store.donors[0];
-    const resolved = resolveAreaCoordinates(params.city);
-    const hospital =
-      store.hospitals.find((h) => h.id === params.hospitalId) ??
-      store.hospitals.find((h) => h.city.toLowerCase() === resolved.city.toLowerCase()) ??
-      store.hospitals[0];
-    const nowIso = new Date().toISOString();
-
-    const lat = resolved.latitude + (Math.random() - 0.5) * 0.012;
-    const lng = resolved.longitude + (Math.random() - 0.5) * 0.012;
-
-    const donation: DonationRecord = {
-      id: `don-${Date.now()}`,
-      donorId: donor.userId,
-      donorName: donor.name,
-      donorPhone: donor.phone,
-      bloodGroup: donor.bloodGroup,
-      units: 1,
-      hospitalId: hospital.id,
-      hospitalName: hospital.name,
-      city: resolved.city,
-      latitude: lat,
-      longitude: lng,
-      donatedAt: nowIso,
-      registeredByRole: 'donor',
-      isLiveNow: true,
-      note: `Live donation started in ${resolved.city}`,
-    };
-    store.donations = [donation, ...store.donations];
-
-    store.donors = store.donors.map((d) =>
-      d.userId === donor.userId
-        ? {
-            ...d,
-            city: resolved.city,
-            location: `${resolved.city}`,
-            latitude: lat,
-            longitude: lng,
-            totalDonations: d.totalDonations + 1,
-            lastDonationDate: nowIso.slice(0, 10),
-            badges: computeDonorBadges(d.totalDonations + 1),
-          }
-        : d
-    );
-
-    const notification = makeNotif({
-      targetRole: 'all',
-      category: 'live_donation',
-      title: `${donor.name} (${donor.bloodGroup}) is donating now`,
-      message: `${donor.name} started a live blood donation in ${resolved.city} (${hospital.name}).`,
-      hospitalId: hospital.id,
-      urgency: 'normal',
-      navigateTo: { role: 'patient', tab: 'map' },
-    });
-
-    store.notifications = [notification, ...store.notifications];
-    store.liveEvents = [
-      {
-        id: `evt-${Date.now()}`,
-        type: 'donating_now',
-        title: `${donor.name} (${donor.bloodGroup}) donating in ${resolved.city}`,
-        description: `Live blood donation at ${hospital.name}`,
-        donorName: donor.name,
-        hospitalId: hospital.id,
-        hospitalName: hospital.name,
-        bloodGroup: donor.bloodGroup,
-        city: resolved.city,
-        latitude: lat,
-        longitude: lng,
-        createdAt: nowIso,
-      },
-      ...store.liveEvents.slice(0, 24),
-    ];
-
-    writeDemoStoreSync(store);
-    return { store, notification };
+    throw new Error('Live donation events are not configured.');
   },
 
-  async toggleDonorAvailability(donorId: string, available: boolean): Promise<DemoStore> {
-    await wait(300);
-    const store = readDemoStoreSync();
-    store.donors = store.donors.map((d) =>
-      d.userId === donorId ? { ...d, available } : d
-    );
-    store.users = store.users.map((u) =>
-      u.id === donorId ? { ...u, availableToDonate: available } : u
-    );
-    return writeDemoStoreSync(store);
+  async toggleDonorAvailability(_userId: string, _available: boolean): Promise<DemoStore> {
+    throw new Error('Donor availability requires a configured donor account.');
   },
 
-  async updateUserLocation(userId: string, city: string, latitude: number, longitude: number): Promise<DemoStore> {
-    await wait(300);
-    const store = readDemoStoreSync();
-    store.users = store.users.map((u) =>
-      u.id === userId ? { ...u, city, latitude, longitude } : u
-    );
-    store.donors = store.donors.map((d) =>
-      d.userId === userId ? { ...d, city, location: city, latitude, longitude } : d
-    );
-    store.hospitals = store.hospitals.map((h) => ({
-      ...h,
-      distanceKm: calculateDistanceKm(latitude, longitude, h.latitude, h.longitude),
-    }));
-    return writeDemoStoreSync(store);
+  async updateUserLocation(
+    _userId: string,
+    _city: string,
+    _latitude: number,
+    _longitude: number
+  ): Promise<DemoStore> {
+    return fetchStore();
   },
 
   async markAllNotificationsRead(): Promise<DemoStore> {
-    await wait(250);
-    const store = readDemoStoreSync();
-    store.notifications = store.notifications.map((n) => ({ ...n, read: true }));
-    return writeDemoStoreSync(store);
+    const supabase = requireSupabase();
+    const authUser = (await supabase.auth.getSession()).data.session?.user;
+    if (authUser) {
+      await supabase
+        .from('notifications')
+        .update({ read: true })
+        .or(`target_user_id.eq.${authUser.id},target_user_id.is.null`);
+    }
+    return fetchStore();
   },
 
   async markNotificationRead(id: string): Promise<DemoStore> {
-    const store = readDemoStoreSync();
-    store.notifications = store.notifications.map((n) => (n.id === id ? { ...n, read: true } : n));
-    return writeDemoStoreSync(store);
+    const supabase = requireSupabase();
+    await supabase.from('notifications').update({ read: true }).eq('id', id);
+    return fetchStore();
   },
 
-  async setSimulationPaused(paused: boolean): Promise<DemoStore> {
-    const store = readDemoStoreSync();
-    store.simulationPaused = paused;
-    return writeDemoStoreSync(store);
+  async setSimulationPaused(): Promise<DemoStore> {
+    return fetchStore();
   },
 
-  async generateSimulatedEvent(): Promise<{ store: DemoStore; notification: NotificationItem } | null> {
-    const store = readDemoStoreSync();
-    if (store.simulationPaused) return null;
-
-    const nowIso = new Date().toISOString();
-    const pick = Math.floor(Math.random() * 3);
-
-    if (pick === 0) {
-      const donor = store.donors[Math.floor(Math.random() * store.donors.length)];
-      const hospital = store.hospitals.find((h) => h.city === donor.city) ?? store.hospitals[0];
-      const lat = donor.latitude + (Math.random() - 0.5) * 0.01;
-      const lng = donor.longitude + (Math.random() - 0.5) * 0.01;
-      const firstName = donor.name.split(' ')[0];
-
-      const evt: LiveEvent = {
-        id: `evt-${Date.now()}`,
-        type: 'donating_now',
-        title: `${firstName} (${donor.bloodGroup}) donating in ${donor.city}`,
-        description: `Live blood donation at ${hospital.name}`,
-        donorName: donor.name,
-        hospitalId: hospital.id,
-        hospitalName: hospital.name,
-        bloodGroup: donor.bloodGroup,
-        city: donor.city,
-        latitude: lat,
-        longitude: lng,
-        createdAt: nowIso,
-      };
-      store.liveEvents = [evt, ...store.liveEvents.slice(0, 24)];
-      store.donations = [
-        {
-          id: `don-sim-${Date.now()}`,
-          donorId: donor.userId,
-          donorName: donor.name,
-          bloodGroup: donor.bloodGroup,
-          units: 1,
-          hospitalId: hospital.id,
-          hospitalName: hospital.name,
-          city: donor.city,
-          latitude: lat,
-          longitude: lng,
-          donatedAt: nowIso,
-          registeredByRole: 'donor',
-          isLiveNow: true,
-          note: `Live donation in ${donor.city}`,
-        },
-        ...store.donations.slice(0, 24),
-      ];
-      const notification = makeNotif({
-        targetRole: 'all',
-        category: 'live_donation',
-        title: 'Live Donation Near You',
-        message: `${firstName} (${donor.bloodGroup}) is donating now in ${donor.city}.`,
-        hospitalId: hospital.id,
-        urgency: 'normal',
-        navigateTo: { role: 'patient', tab: 'map' },
-      });
-      store.notifications = [notification, ...store.notifications.slice(0, 30)];
-      writeDemoStoreSync(store);
-      return { store, notification };
-    }
-
-    if (pick === 1) {
-      const hospital = store.hospitals[Math.floor(Math.random() * store.hospitals.length)];
-      const group = ALL_BLOOD_GROUPS[Math.floor(Math.random() * ALL_BLOOD_GROUPS.length)];
-      const delta = Math.random() > 0.4 ? 2 : 1;
-      const idx = store.bloodStock.findIndex(
-        (i) => i.hospitalId === hospital.id && i.bloodGroup === group && i.component === 'Red Blood Cells'
-      );
-      const nextUnits = idx >= 0 ? store.bloodStock[idx].units + delta : delta + 2;
-      if (idx >= 0) {
-        store.bloodStock[idx] = { ...store.bloodStock[idx], units: nextUnits, updatedAt: nowIso };
-      }
-      const notification = makeNotif({
-        targetRole: 'all',
-        category: 'stock_update',
-        title: 'Hospital Stock Update',
-        message: `${hospital.name} now has ${nextUnits} units ${group}.`,
-        hospitalId: hospital.id,
-        urgency: 'normal',
-        navigateTo: { role: 'patient', tab: 'blood-types' },
-      });
-      store.notifications = [notification, ...store.notifications.slice(0, 30)];
-      writeDemoStoreSync(store);
-      return { store, notification };
-    }
-
-    const hospital = store.hospitals[Math.floor(Math.random() * store.hospitals.length)];
-    const group = ALL_BLOOD_GROUPS[Math.floor(Math.random() * ALL_BLOOD_GROUPS.length)];
-    const urgencies: UrgencyLevel[] = ['Urgent', 'Critical'];
-    const urgency = urgencies[Math.floor(Math.random() * urgencies.length)];
-    const reqNum = Math.floor(2000 + Math.random() * 7900);
-    const req: BloodRequest = {
-      id: `req-sim-${Date.now()}`,
-      requestIdDisplay: `BC${reqNum}`,
-      patientId: `pat-sim-${reqNum}`,
-      patientName: ['Aravind Pai', 'Deepa Hegde', 'Nandan Shetty', 'Ranjitha Rao'][
-        Math.floor(Math.random() * 4)
-      ],
-      patientPhone: '+91 98450 99812',
-      hospitalId: hospital.id,
-      hospitalName: hospital.name,
-      bloodGroup: group,
-      component: 'Red Blood Cells',
-      units: Math.floor(1 + Math.random() * 2),
-      urgency,
-      status: 'requested',
-      location: hospital.address,
-      city: hospital.city,
-      latitude: hospital.latitude + (Math.random() - 0.5) * 0.015,
-      longitude: hospital.longitude + (Math.random() - 0.5) * 0.015,
-      distanceKm: hospital.distanceKm ?? 3.0,
-      requiredByTime: new Date().toISOString().slice(0, 10),
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      notes: 'Simulated live emergency broadcast.',
-    };
-    store.requests = [req, ...store.requests.slice(0, 20)];
-    const notification = makeNotif({
-      targetRole: 'donor',
-      category: 'urgent_need',
-      title: `${urgency} Need: ${req.units}u ${group}`,
-      message: `${hospital.name} needs ${req.units} units ${group} (${req.requestIdDisplay}).`,
-      requestId: req.id,
-      hospitalId: hospital.id,
-      urgency: 'emergency',
-      navigateTo: { role: 'donor', tab: 'home' },
-    });
-    store.notifications = [notification, ...store.notifications.slice(0, 30)];
-    writeDemoStoreSync(store);
-    return { store, notification };
+  async generateSimulatedEvent(): Promise<null> {
+    return null;
   },
+
 };

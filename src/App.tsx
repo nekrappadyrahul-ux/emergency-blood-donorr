@@ -9,6 +9,7 @@ import { PatientView } from './components/Patient/PatientView';
 import { DonorView } from './components/Donor/DonorView';
 import { HospitalView } from './components/Hospital/HospitalView';
 import { AuthPage } from './components/Auth/AuthPage';
+import { SplashScreen } from './components/common/SplashScreen';
 
 function getAuthRouteFromLocation(): 'user' | 'hospital' {
   if (typeof window === 'undefined') return 'user';
@@ -50,16 +51,21 @@ function AppContent() {
     navigateAuthRoute(wasHospital ? 'hospital' : 'user');
   };
 
-  // Protected routing guard: unauthenticated users only see AuthPage
   if (!isAuthenticated || !session) {
-    return <AuthPage route={authRoute} onNavigateRoute={navigateAuthRoute} />;
+    return (
+      <>
+        <SplashScreen />
+        <AuthPage route={authRoute} onNavigateRoute={navigateAuthRoute} />
+      </>
+    );
   }
 
-  // Protected role guard: hospital sessions only see HospitalView; individual sessions see Patient/Donor
   const isHospitalSession = session.mode === 'hospital';
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
+    <div className="min-h-screen bg-[#FAF7F7] dark:bg-black text-[#1A1A1A] dark:text-[#F5F5F5] flex flex-col transition-colors duration-200">
+      <SplashScreen />
+
       <Navbar
         notificationsOpen={notificationsOpen}
         onOpenNotifications={() => setNotificationsOpen((v) => !v)}
@@ -75,7 +81,7 @@ function AppContent() {
 
       {error && (
         <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4">
-          <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-rose-700 dark:text-rose-300">
+          <div className="rounded-2xl border border-rose-300 dark:border-[#8A0303] bg-rose-50 dark:bg-[#4A0006]/40 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#8A0303] dark:text-rose-200">
             <span className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               {error}
@@ -92,30 +98,30 @@ function AppContent() {
           {isHospitalSession ? (
             <motion.div
               key="hospital"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
+              initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             >
               <HospitalView onRequestLogout={() => setLogoutConfirmOpen(true)} />
             </motion.div>
           ) : currentRole === 'donor' ? (
             <motion.div
               key="donor"
-              initial={{ opacity: 0, x: 16 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -16 }}
-              transition={{ duration: 0.22 }}
+              initial={{ opacity: 0, x: 18, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, x: -18, filter: 'blur(4px)' }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             >
               <DonorView onRequestLogout={() => setLogoutConfirmOpen(true)} />
             </motion.div>
           ) : (
             <motion.div
               key="patient"
-              initial={{ opacity: 0, x: -16 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 16 }}
-              transition={{ duration: 0.22 }}
+              initial={{ opacity: 0, x: -18, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, x: 18, filter: 'blur(4px)' }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             >
               <PatientView onRequestLogout={() => setLogoutConfirmOpen(true)} />
             </motion.div>
@@ -123,18 +129,17 @@ function AppContent() {
         </AnimatePresence>
       </main>
 
-      {/* Logout Confirmation Dialog (clears session only, preserves demo data) */}
       {logoutConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-600 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-[#4A0006] text-[#8A0303] dark:text-[#A4161A] flex items-center justify-center">
                 <LogOut className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-base font-black">Log out of BloodConnect?</h3>
-                <p className="text-xs text-slate-500">
-                  Your demo requests, stock, and notifications remain saved.
+                <p className="text-xs text-slate-500 dark:text-[#9A9A9A]">
+                  Your account requests and notifications remain saved.
                 </p>
               </div>
             </div>
@@ -142,14 +147,14 @@ function AppContent() {
               <button
                 type="button"
                 onClick={() => setLogoutConfirmOpen(false)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2A0A0D] text-xs font-bold cursor-pointer"
               >
                 Stay Signed In
               </button>
               <button
                 type="button"
                 onClick={confirmLogout}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl bg-[#8A0303] hover:bg-[#A4161A] text-white text-xs font-extrabold cursor-pointer"
               >
                 Log Out
               </button>
