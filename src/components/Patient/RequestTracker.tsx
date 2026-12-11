@@ -7,8 +7,8 @@ import { RequestStatus } from '../../types';
 const STAGES: Array<{ key: RequestStatus; label: string; sub: string }> = [
   { key: 'requested', label: 'Request Submitted', sub: 'Patient submitted the emergency request' },
   { key: 'hospital_notified', label: 'Hospital Notified', sub: 'Selected hospital received the request' },
-  { key: 'request_approved', label: 'Request Approved', sub: 'Hospital accepted and is processing it' },
-  { key: 'on_the_way', label: 'On The Way', sub: 'Blood arrangement or delivery is in progress' },
+  { key: 'request_approved', label: 'Request Accepted', sub: 'Hospital accepted and is processing it' },
+  { key: 'on_the_way', label: 'Blood Arrangement / On The Way', sub: 'Blood arrangement or delivery is in progress' },
   { key: 'completed', label: 'Completed', sub: 'The emergency request has been completed' },
 ];
 

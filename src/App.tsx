@@ -6,7 +6,6 @@ import { Navbar } from './components/Navbar';
 import { NotificationToast } from './components/NotificationToast';
 import { NotificationsModal } from './components/NotificationsModal';
 import { PatientView } from './components/Patient/PatientView';
-import { DonorView } from './components/Donor/DonorView';
 import { HospitalView } from './components/Hospital/HospitalView';
 import { AuthPage } from './components/Auth/AuthPage';
 import { SplashScreen } from './components/common/SplashScreen';
@@ -19,7 +18,7 @@ function getAuthRouteFromLocation(): 'user' | 'hospital' {
 }
 
 function AppContent() {
-  const { session, isAuthenticated, currentRole, logout, error, clearError } = useBloodConnect();
+  const { session, isAuthenticated, logout, error, clearError } = useBloodConnect();
 
   const [authRoute, setAuthRoute] = useState<'user' | 'hospital'>(getAuthRouteFromLocation);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -104,16 +103,6 @@ function AppContent() {
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             >
               <HospitalView onRequestLogout={() => setLogoutConfirmOpen(true)} />
-            </motion.div>
-          ) : currentRole === 'donor' ? (
-            <motion.div
-              key="donor"
-              initial={{ opacity: 0, x: 18, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, x: -18, filter: 'blur(4px)' }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <DonorView onRequestLogout={() => setLogoutConfirmOpen(true)} />
             </motion.div>
           ) : (
             <motion.div

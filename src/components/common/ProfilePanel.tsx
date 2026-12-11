@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, MapPin, Phone, ShieldCheck, User as UserIcon, LogOut } from 'lucide-react';
+import { Award, MapPin, Phone, ShieldCheck, User as UserIcon, LogOut, RotateCcw } from 'lucide-react';
 import { useBloodConnect } from '../../context/BloodConnectContext';
 import { KARNATAKA_CITIES } from '../../data/locations';
 import { computeDonorBadges, getNextEligibleDate } from '../../data/compatibility';
@@ -15,6 +15,9 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({ onRequestLogout }) =
     toggleDonorAvailability,
     updateUserLocation,
     isMutating,
+    resetDemoData,
+    darkMode,
+    toggleDarkMode,
   } = useBloodConnect();
 
   const [selectedCity, setSelectedCity] = useState(currentUser?.city || currentDonor.city);
@@ -135,6 +138,19 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({ onRequestLogout }) =
           <span>Profile and request data sync through the database.</span>
         </div>
         <div className="flex gap-2.5 w-full sm:w-auto">
+          <button
+            type="button"
+            disabled={isMutating}
+            onClick={() => {
+              if (window.confirm('Reset all demo data to its original seed state?')) {
+                void resetDemoData();
+              }
+            }}
+            className="flex-1 sm:flex-none min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Reset
+          </button>
           <button
             type="button"
             onClick={onRequestLogout}

@@ -6,6 +6,8 @@ import {
   Building2,
   CheckCheck,
   Droplet,
+  Pause,
+  Play,
   X,
 } from 'lucide-react';
 import { useBloodConnect } from '../context/BloodConnectContext';
@@ -26,6 +28,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
     setActiveTab,
     setActiveTrackingRequestId,
     session,
+    simulationPaused,
+    setSimulationPaused,
   } = useBloodConnect();
 
   if (!isOpen) return null;
@@ -82,6 +86,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
             )}
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSimulationPaused(!simulationPaused)}
+              className="min-h-[36px] px-2.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+            >
+              {simulationPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              {simulationPaused ? 'Resume live' : 'Pause live'}
+            </button>
             {unreadCount > 0 && (
               <button
                 type="button"

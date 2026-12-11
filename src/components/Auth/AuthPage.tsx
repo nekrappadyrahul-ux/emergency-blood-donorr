@@ -270,7 +270,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ route, onNavigateRoute }) =>
             Every Drop Connected. Patients, Donors &amp; Hospitals in Sync.
           </h1>
           <p className="text-sm sm:text-base text-slate-600 dark:text-[#9A9A9A] max-w-lg">
-            One mobile number connects you as both Patient &amp; Donor — or sign in to any of our 8
+            One mobile number gives you one account for donating blood and requesting blood — or sign in to any of our 8
             verified Karnataka hospitals.
           </p>
 
@@ -356,7 +356,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ route, onNavigateRoute }) =>
                 }`}
               >
                 <UserRound className="w-4 h-4" />
-                Patient / Donor
+                Unified User
               </button>
               <button
                 type="button"
@@ -503,7 +503,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ route, onNavigateRoute }) =>
                     </button>
                   </div>
                   <p className="mt-1.5 text-[11px] text-slate-500 dark:text-[#9A9A9A]">
-                    Demo password: <span className="font-mono font-bold">hospital123</span>
+                    Demo password: <span className="font-mono font-bold">demo@123</span>
                   </p>
                 </div>
 

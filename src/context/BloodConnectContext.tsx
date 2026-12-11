@@ -121,6 +121,9 @@ interface BloodConnectContextType {
   updateUserLocation: (city: string, latitude: number, longitude: number) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
+  resetDemoData: () => Promise<void>;
+  simulationPaused: boolean;
+  setSimulationPaused: (paused: boolean) => void;
 }
 
 const BloodConnectContext = createContext<BloodConnectContextType | undefined>(undefined);
@@ -134,6 +137,13 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MainNavTab>('home');
   const [activeToast, setActiveToast] = useState<NotificationItem | null>(null);
+  const [simulationPaused, setSimulationPausedState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('bloodconnect_simulation_paused') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [activeTrackingRequestId, setActiveTrackingRequestId] = useState<string | null>(
     () => store.requests[0]?.id ?? 'req-bc1024'
   );
@@ -213,6 +223,23 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
       unsubscribe = cleanup;
     }).catch(() => undefined);
     return () => unsubscribe?.();
+  }, []);
+
+  useEffect(() => {
+    if (simulationPaused) return;
+    const timer = window.setInterval(() => {
+      void demoApi.generateSimulatedEvent().then((next) => setStore(next)).catch(() => undefined);
+    }, 50000);
+    return () => window.clearInterval(timer);
+  }, [simulationPaused]);
+
+  const setSimulationPaused = useCallback((paused: boolean) => {
+    setSimulationPausedState(paused);
+    try {
+      localStorage.setItem('bloodconnect_simulation_paused', String(paused));
+    } catch {
+      // ignore
+    }
   }, []);
 
   const currentRole: UserRole = session?.activeRole ?? 'patient';
@@ -493,6 +520,22 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setStore(next);
   }, []);
 
+  const resetDemoData = useCallback(async () => {
+    await runMutation(async () => {
+      const next = await demoApi.resetDemoData();
+      setStore(next);
+      showToast({
+        id: `reset-${Date.now()}`,
+        targetRole: 'all',
+        category: 'stock_update',
+        title: 'Demo Data Reset',
+        message: 'Seed hospitals, stock, donors, and requests were restored.',
+        timestamp: new Date().toISOString(),
+        read: false,
+      });
+    });
+  }, [runMutation, showToast]);
+
 
   const toggleDarkMode = useCallback(
     (origin?: { x: number; y: number }) => {
@@ -586,6 +629,9 @@ export const BloodConnectProvider: React.FC<{ children: React.ReactNode }> = ({ 
         updateUserLocation,
         markAllNotificationsRead,
         markNotificationRead,
+        resetDemoData,
+        simulationPaused,
+        setSimulationPaused,
       }}
     >
       {children}

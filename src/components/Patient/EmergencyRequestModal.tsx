@@ -87,7 +87,7 @@ export const EmergencyRequestModal: React.FC<EmergencyRequestModalProps> = ({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-              Patient Name
+              Patient / Recipient Name
             </label>
             <input
               type="text"

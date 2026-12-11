@@ -9,6 +9,7 @@ import {
   LogOut,
   Map as MapIcon,
   Moon,
+  RotateCcw,
   Sun,
   User as UserIcon,
 } from 'lucide-react';
@@ -26,8 +27,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const {
     session,
-    currentRole,
-    setCurrentRole,
     activeTab,
     setActiveTab,
     currentUser,
@@ -36,6 +35,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     notifications,
     darkMode,
     toggleDarkMode,
+    resetDemoData,
+    isMutating,
   } = useBloodConnect();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -125,41 +126,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             </button>
 
-            {/* Center: Liquid Morphing PATIENT / DONOR Switch or Hospital Pill */}
             {!isHospital ? (
-              <div className="hidden sm:flex items-center">
-                <div
-                  role="tablist"
-                  aria-label="Switch mode"
-                  className="relative grid grid-cols-2 w-56 p-1 rounded-2xl bg-slate-100 dark:bg-[#140708] border border-slate-200 dark:border-[#2A0A0D]"
-                >
-                  {(['patient', 'donor'] as const).map((role) => {
-                    const active = currentRole === role;
-                    return (
-                      <button
-                        key={role}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setCurrentRole(role)}
-                        className={`relative z-10 min-h-[36px] text-xs font-extrabold tracking-wide transition-colors cursor-pointer uppercase ${
-                          active
-                            ? 'text-white'
-                            : 'text-slate-600 dark:text-[#9A9A9A] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="bc-role-pill-desktop"
-                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                            className="absolute inset-0 rounded-xl bg-[#8A0303] bc-red-glow -z-10"
-                          />
-                        )}
-                        {role}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="hidden sm:flex items-center rounded-xl bg-slate-100 dark:bg-[#140708] px-3.5 py-2 border border-slate-200 dark:border-[#2A0A0D]">
+                <span className="text-xs font-extrabold tracking-wide text-[#8A0303] dark:text-[#A4161A]">
+                  UNIFIED ACCOUNT
+                </span>
               </div>
             ) : (
               <div className="hidden sm:flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-[#140708] px-3.5 py-1.5 border border-slate-200 dark:border-[#2A0A0D]">
@@ -270,6 +241,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={isMutating}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (window.confirm('Reset all demo data to its original seed state?')) {
+                          void resetDemoData();
+                        }
+                      }}
+                      className="w-full min-h-[44px] px-3.5 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-[#140708] cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-4 h-4 text-slate-500" />
+                      Reset Demo Data
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         setMenuOpen(false);
                         onRequestLogout();
@@ -285,35 +270,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </div>
 
-          {/* Mobile Patient / Donor Morphing Switch below Top Bar */}
-          {!isHospital && (
-            <div className="sm:hidden pb-2.5">
-              <div className="relative grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-[#140708] border border-slate-200 dark:border-[#2A0A0D]">
-                {(['patient', 'donor'] as const).map((role) => {
-                  const active = currentRole === role;
-                  return (
-                    <button
-                      key={role}
-                      type="button"
-                      onClick={() => setCurrentRole(role)}
-                      className={`relative z-10 min-h-[38px] text-xs font-extrabold uppercase cursor-pointer ${
-                        active ? 'text-white' : 'text-slate-600 dark:text-[#9A9A9A]'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="bc-role-pill-mobile"
-                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-lg bg-[#8A0303] -z-10"
-                        />
-                      )}
-                      {role}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </header>
 

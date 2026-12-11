@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Activity,
   ArrowRight,
@@ -24,7 +25,6 @@ import { BloodMap } from '../Map/BloodMap';
 import { CountUpNumber, SkeletonCard, SuccessBloodDropModal } from '../common/UiPrimitives';
 import { ProfilePanel } from '../common/ProfilePanel';
 import { EmergencyRequestModal } from './EmergencyRequestModal';
-import { DonateOnBehalfModal } from './DonateOnBehalfModal';
 import { RequestTracker } from './RequestTracker';
 
 interface PatientViewProps {
@@ -42,6 +42,10 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
     donors,
     requests,
     donations,
+      currentDonor,
+      toggleDonorAvailability,
+      acceptRequestAsDonor,
+      isMutating,
   } = useBloodConnect();
 
   const [selectedGroup, setSelectedGroup] = useState<BloodGroup>(
@@ -50,7 +54,6 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
   const [compatGroup, setCompatGroup] = useState<BloodGroup>(currentUser?.bloodGroup || 'O+');
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [requestDefaultHospital, setRequestDefaultHospital] = useState<string | undefined>(undefined);
-  const [donateBehalfOpen, setDonateBehalfOpen] = useState(false);
   const [successInfo, setSuccessInfo] = useState<{ title: string; subtitle: string } | null>(null);
 
   const compatibleDonorGroups = useMemo(
@@ -99,8 +102,28 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
   );
 
   const activeRequests = useMemo(
-    () => requests.filter((r) => r.status !== 'completed' && r.status !== 'cancelled'),
-    [requests]
+    () =>
+      requests.filter(
+        (r) =>
+          r.status !== 'completed' &&
+          r.status !== 'cancelled' &&
+          (r.patientId === currentUser?.id || r.patientName === currentUser?.name)
+      ),
+    [requests, currentUser]
+  );
+
+  const compatibleRequests = useMemo(
+    () =>
+      requests
+        .filter(
+          (r) =>
+            r.status !== 'completed' &&
+            r.status !== 'cancelled' &&
+            currentDonor.available &&
+            isDonorCompatible(currentDonor.bloodGroup, r.bloodGroup)
+        )
+        .slice(0, 4),
+    [requests, currentDonor.available, currentDonor.bloodGroup]
   );
 
   const totalNearbyUnits = useMemo(
@@ -143,11 +166,12 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
             </div>
             <button
               type="button"
-              onClick={() => setDonateBehalfOpen(true)}
+              onClick={() => void toggleDonorAvailability(!currentDonor.available)}
+              disabled={isMutating}
               className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               <HeartHandshake className="w-4 h-4" />
-              Donate / Add a Donor
+              {currentDonor.available ? 'Pause Donation Availability' : 'Available to Donate'}
             </button>
           </div>
           <RequestTracker />
@@ -207,14 +231,104 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
               </button>
               <button
                 type="button"
-                onClick={() => setDonateBehalfOpen(true)}
+                onClick={() => void toggleDonorAvailability(!currentDonor.available)}
+                disabled={isMutating}
                 className="min-h-[48px] px-4 rounded-xl bg-rose-800/70 hover:bg-rose-800 border border-rose-400/40 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <HeartHandshake className="w-4 h-4" />
-                Donate / Add a Donor
+                {currentDonor.available ? 'Pause Donating' : 'Become a Donor'}
               </button>
             </div>
           </div>
+
+          {/* Unified Donation & Request Actions */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <motion.button
+              type="button"
+              whileHover={{ y: -4, scale: 1.01 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => void toggleDonorAvailability(!currentDonor.available)}
+              disabled={isMutating}
+              className={`relative overflow-hidden min-h-[132px] rounded-2xl p-5 text-left border shadow-sm transition cursor-pointer disabled:opacity-60 ${
+                currentDonor.available
+                  ? 'bg-emerald-50 border-emerald-300 dark:bg-emerald-950/30 dark:border-emerald-800'
+                  : 'bg-white border-slate-200 dark:bg-[#0F0F0F] dark:border-[#2A0A0D]'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    Donate Blood
+                  </p>
+                  <h2 className="mt-1 text-xl font-black">
+                    {currentDonor.available ? 'You are available' : 'Become available'}
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-[#9A9A9A]">
+                    Use this account to respond to compatible requests.
+                  </p>
+                </div>
+                <div className="w-12 h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center bc-red-glow">
+                  <Droplet className="w-6 h-6 fill-white animate-bc-heartbeat" />
+                </div>
+              </div>
+              <div className="mt-4 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-extrabold bg-white/70 dark:bg-black/40">
+                <span className={`w-2 h-2 rounded-full ${currentDonor.available ? 'bg-emerald-500' : 'bg-slate-400'} animate-pulse`} />
+                {currentDonor.available ? 'Availability ON' : 'Availability OFF'}
+              </div>
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileHover={{ y: -4, scale: 1.01 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => openRequestModal()}
+              className="relative overflow-hidden min-h-[132px] rounded-2xl p-5 text-left border border-rose-300 bg-gradient-to-br from-[#8A0303] to-[#4A0006] text-white shadow-lg bc-red-glow cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-wider text-rose-100">
+                    Request Blood
+                  </p>
+                  <h2 className="mt-1 text-xl font-black">Request for yourself or a family member</h2>
+                  <p className="mt-1 text-xs text-rose-100">
+                    Linked securely to this unified account.
+                  </p>
+                </div>
+                <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center">
+                  <Activity className="w-6 h-6 animate-pulse" />
+                </div>
+              </div>
+            </motion.button>
+          </div>
+
+          {compatibleRequests.length > 0 && currentDonor.available && (
+            <div className="rounded-2xl bg-white dark:bg-[#0F0F0F] border border-slate-200 dark:border-[#2A0A0D] p-5">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <h2 className="text-base font-black">Compatible Blood Requests</h2>
+                  <p className="text-xs text-slate-500">Requests you can respond to with this account.</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {compatibleRequests.map((request) => (
+                  <div key={request.id} className="rounded-xl border border-slate-200 dark:border-[#2A0A0D] p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-extrabold">{request.patientName} • {request.bloodGroup}</p>
+                      <p className="text-[11px] text-slate-500">{request.hospitalName} • {request.urgency}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isMutating}
+                      onClick={() => void acceptRequestAsDonor(request.id, request.hospitalId, 'Immediate (Within 30 mins)')}
+                      className="min-h-[44px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      I&apos;ll Donate
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Summary Stat Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -487,17 +601,6 @@ export const PatientView: React.FC<PatientViewProps> = ({ onRequestLogout }) => 
             title: `Request ${idDisplay} Broadcasted`,
             subtitle:
               'Compatible donors, hospital portal, map & notifications updated in real time.',
-          });
-        }}
-      />
-
-      <DonateOnBehalfModal
-        isOpen={donateBehalfOpen}
-        onClose={() => setDonateBehalfOpen(false)}
-        onCompleted={(donorName) => {
-          setSuccessInfo({
-            title: 'Donation Registered!',
-            subtitle: `${donorName}'s donation now appears in Donor Activity, Hospital Portal & Map.`,
           });
         }}
       />
