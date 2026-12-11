@@ -221,7 +221,12 @@ async function fetchStore(): Promise<DemoStore> {
   store.requests = (requestRes.data || []).map((row) => mapRequest(row));
   store.notifications = (notificationRes.data || []).map((row) => mapNotification(row));
 
-  const hospitalMatch = store.hospitals.find((h) => h.userId === authUser.id);
+  const appSession = readSessionSync();
+  const hospitalMatch =
+    (appSession?.mode === 'hospital' && appSession.hospitalId
+      ? store.hospitals.find((h) => h.id === appSession.hospitalId)
+      : null) ||
+    store.hospitals.find((h) => h.userId === authUser.id);
   if (hospitalMatch) {
     const { data: hospitalRequests, error: hospitalRequestError } = await supabase
       .from('blood_requests')
@@ -274,21 +279,25 @@ export const demoApi = {
   },
 
   async sendIndividualOtp(phone10: string): Promise<void> {
-    const supabase = requireSupabase();
     await wait(200);
-    const phone = `+91${phone10}`;
-    const { error } = await supabase.auth.signInWithOtp({ phone });
-    if (error) throw error;
+    if (!/^\d{10}$/.test(phone10)) {
+      throw new Error('Enter a valid 10-digit mobile number.');
+    }
   },
 
   async verifyIndividualOtp(phone10: string, token: string): Promise<void> {
+    if (!/^\d{10}$/.test(phone10)) {
+      throw new Error('Enter a valid 10-digit mobile number.');
+    }
+    if (token !== '123456') {
+      throw new Error('Incorrect demo OTP. Use 123456.');
+    }
     const supabase = requireSupabase();
-    const { error } = await supabase.auth.verifyOtp({
-      phone: `+91${phone10}`,
-      token,
-      type: 'sms',
-    });
-    if (error) throw error;
+    const session = await supabase.auth.getSession();
+    if (!session.data.session) {
+      const { error } = await supabase.auth.signInAnonymously();
+      if (error) throw new Error('Demo access could not start. Check Supabase anonymous sign-in configuration.');
+    }
   },
 
   async checkPhoneRegistered(phone10: string): Promise<{ exists: boolean; user?: User }> {
@@ -384,6 +393,9 @@ export const demoApi = {
     password: string;
   }): Promise<{ store: DemoStore; session: AuthSession; hospitalId: string }> {
     const supabase = requireSupabase();
+    if (params.password !== 'hospital123') {
+      throw new Error('Incorrect hospital demo password.');
+    }
     const { data: hospital, error: hospitalError } = await supabase
       .from('hospitals')
       .select('*')
@@ -393,21 +405,20 @@ export const demoApi = {
     if (hospitalError) throw hospitalError;
     if (!hospital) throw new Error('Please select a verified hospital.');
 
-    const email = String(hospital.email || '');
-    if (!email) throw new Error('This hospital has no configured login account.');
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password: params.password,
-    });
-    if (error) throw new Error('Incorrect hospital password.');
+    const sessionResult = await supabase.auth.getSession();
+    if (!sessionResult.data.session) {
+      const { error } = await supabase.auth.signInAnonymously();
+      if (error) throw new Error('Demo access could not start. Check Supabase anonymous sign-in configuration.');
+    }
+    const authUser = (await supabase.auth.getSession()).data.session?.user;
 
     writeLastHospitalId(hospital.id);
     const session: AuthSession = {
       mode: 'hospital',
       activeRole: 'hospital',
-      userId: hospital.user_id,
+      userId: authUser?.id || String(hospital.user_id || hospital.id),
       hospitalId: hospital.id,
-      email,
+      email: String(hospital.email || ''),
       signedInAt: new Date().toISOString(),
     };
     writeSessionSync(session);
@@ -497,6 +508,36 @@ export const demoApi = {
     status: RequestStatus;
   }): Promise<{ store: DemoStore; notification: NotificationItem }> {
     const supabase = requireSupabase();
+    const appSession = readSessionSync();
+    const dbStatus =
+      params.status === 'requested'
+        ? 'hospital_notified'
+        : params.status;
+
+    if (appSession?.mode === 'hospital' && appSession.hospitalId) {
+      const { error } = await supabase.rpc('update_blood_request_status_demo', {
+        p_request_id: params.requestId,
+        p_hospital_id: appSession.hospitalId,
+        p_status: dbStatus,
+        p_password: 'hospital123',
+      });
+      if (error) throw error;
+      const store = await fetchStore();
+      return {
+        store,
+        notification: {
+          id: `status-${Date.now()}`,
+          targetRole: 'all',
+          category: 'request_matched',
+          title: 'Blood Request Updated',
+          message: 'The selected hospital updated the request status.',
+          timestamp: new Date().toISOString(),
+          read: false,
+          requestId: params.requestId,
+        },
+      };
+    }
+
     if (params.status === 'cancelled') {
       const patientCancel = await supabase.rpc('cancel_blood_request', {
         p_request_id: params.requestId,
@@ -518,12 +559,6 @@ export const demoApi = {
         };
       }
     }
-    const dbStatus =
-      params.status === 'requested'
-        ? 'hospital_notified'
-        : params.status === 'completed'
-          ? 'completed'
-          : params.status;
     const { error } = await supabase.rpc('update_blood_request_status', {
       p_request_id: params.requestId,
       p_status: dbStatus,

@@ -24,6 +24,8 @@ import { KARNATAKA_CITIES } from '../../data/locations';
 import { readLastHospitalId } from '../../services/api';
 import { BloodGroup } from '../../types';
 
+const DEMO_OTP = '123456';
+
 interface AuthPageProps {
   route: 'user' | 'hospital';
   onNavigateRoute: (route: 'user' | 'hospital') => void;
@@ -163,6 +165,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({ route, onNavigateRoute }) =>
     if (code.length !== 6) {
       setShakeOtp(true);
       setError('Enter the 6-digit verification code.');
+      window.setTimeout(() => setShakeOtp(false), 450);
+      return;
+    }
+    if (code !== DEMO_OTP) {
+      setShakeOtp(true);
+      setError('Incorrect demo OTP. Use 123456.');
       window.setTimeout(() => setShakeOtp(false), 450);
       return;
     }
@@ -495,7 +503,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ route, onNavigateRoute }) =>
                     </button>
                   </div>
                   <p className="mt-1.5 text-[11px] text-slate-500 dark:text-[#9A9A9A]">
-                    Use the hospital account password.
+                    Demo password: <span className="font-mono font-bold">hospital123</span>
                   </p>
                 </div>
 
@@ -583,6 +591,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ route, onNavigateRoute }) =>
                     <ArrowLeft className="w-3.5 h-3.5" />
                     Edit
                   </button>
+                </div>
+
+                <div className="rounded-xl border border-[#8A0303]/30 bg-[#4A0006]/10 px-3.5 py-2 text-xs font-semibold text-[#8A0303] dark:text-[#A4161A]">
+                  Demo OTP: <span className="font-mono font-bold">123456</span>
                 </div>
 
                 <div className={`grid grid-cols-6 gap-2 ${shakeOtp ? 'animate-bc-shake' : ''}`}>

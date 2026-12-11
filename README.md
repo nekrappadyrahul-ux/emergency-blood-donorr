@@ -8,8 +8,15 @@ BloodConnect is a responsive patient, donor, and hospital emergency blood reques
 2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 3. Run `supabase/schema.sql` in the Supabase SQL Editor.
 4. Run `supabase/required_changes.sql` to add patient fields and the five-stage request lifecycle.
-5. Configure a Supabase SMS provider if phone OTP login is used.
-6. Create verified hospital accounts and set each hospital's `email` and `user_id`.
+5. Enable Supabase Anonymous Sign-In for the demo session flow.
+6. Create the verified hospital records shown in the hospital picker.
+
+## Demo Login
+
+- Patient/Donor: enter any 10-digit mobile number and use OTP `123456`.
+- Hospital: select a hospital and use password `hospital123`.
+
+These are demo-only credentials. They do not send SMS messages or require external hospital authentication services. Data is still stored and updated through Supabase.
 
 ## Development
 

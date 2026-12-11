@@ -293,8 +293,84 @@ begin
 end;
 $$;
 
-grant execute on function public.create_patient_blood_request(text, integer, uuid, text, text, text) to authenticated;
+create or replace function public.update_blood_request_status_demo(
+  p_request_id uuid,
+  p_hospital_id uuid,
+  p_status text,
+  p_password text
+)
+returns public.blood_requests
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_request public.blood_requests%rowtype;
+begin
+  if p_password <> 'hospital123' then
+    raise exception 'Invalid hospital demo password';
+  end if;
+
+  select * into v_request
+  from public.blood_requests
+  where id = p_request_id
+    and hospital_id = p_hospital_id
+  for update;
+
+  if not found then
+    raise exception 'Request not found for the selected hospital';
+  end if;
+
+  if p_status not in ('request_approved', 'on_the_way', 'completed', 'cancelled') then
+    raise exception 'Invalid request status';
+  end if;
+
+  if v_request.status = 'completed' or v_request.status = 'cancelled' then
+    raise exception 'This request is already closed';
+  end if;
+
+  update public.blood_requests
+  set
+    status = p_status,
+    status_updated_at = now(),
+    updated_at = now(),
+    hospital_confirmed_at =
+      case when p_status = 'request_approved'
+        then coalesce(hospital_confirmed_at, now())
+        else hospital_confirmed_at
+      end
+  where id = p_request_id
+  returning * into v_request;
+
+  insert into public.notifications (
+    target_role,
+    target_user_id,
+    title,
+    message,
+    request_id,
+    urgency
+  )
+  values (
+    'patient',
+    v_request.patient_id,
+    'Blood Request Status Updated',
+    case p_status
+      when 'request_approved' then 'The hospital has approved your blood request.'
+      when 'on_the_way' then 'The hospital has started arranging and sending the blood.'
+      when 'completed' then 'Your blood request has been completed.'
+      else 'The hospital rejected or cancelled your blood request.'
+    end,
+    v_request.id,
+    'emergency'
+  );
+
+  return v_request;
+end;
+$$;
+
+grant execute on function public.create_patient_blood_request(text, integer, uuid, text, text, text) to anon, authenticated;
 grant execute on function public.update_blood_request_status(uuid, text) to authenticated;
+grant execute on function public.update_blood_request_status_demo(uuid, uuid, text, text) to anon, authenticated;
 
 do $$
 begin
